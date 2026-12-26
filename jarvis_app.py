@@ -403,7 +403,8 @@ class Talk:
             out = signed_out()
             college = f"Blackboard was signed out at {out}, so you can't check it until he signs in at the PC.\n" if out else ""
             asked = pool.submit(order, text)  # both at once, as he does when he's spoken to
-            thought = pool.submit(self.main.ask, claude, f"It is {datetime.now():%A %d %B %Y, %H:%M}.\n{college}{notes.for_claude()}\n{extras.facts(text)}\n{past}{NAME}: {text}\nJarvis:", 120)
+            deaf = "" if him("POST", "/say", {}, wait=2)[0] == 400 else "Just now he can't take orders from the app, as his program is off or needs a restart. If this is one, say that.\n"  # 400: there, but nothing was said
+            thought = pool.submit(self.main.ask, claude, f"It is {datetime.now():%A %d %B %Y, %H:%M}.\n{college}{deaf}{notes.for_claude()}\n{extras.facts(text)}\n{past}{NAME}: {text}\nJarvis:", 120)
             done = asked.result()
             if done:
                 self.history.append((time.time(), text, done))
