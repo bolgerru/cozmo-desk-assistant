@@ -288,7 +288,7 @@ if __name__ == "__main__":
     today = datetime.now().replace(hour=9, minute=10, second=0, microsecond=0)
     stamp = lambda day, h, m=0: (today + timedelta(days=day)).replace(hour=h, minute=m).timestamp()
     made_up = Coming(None)
-    made_up.events = [(stamp(0, 11), "Statistics lecture", "a"), (stamp(0, 19, 30), "Dinner with Aoife", "b"), (stamp(1, 10), "Dentist", "c")]
+    made_up.events = [(stamp(0, 11), "Statistics lecture", "a"), (stamp(0, 19, 30), "Dinner with Sam", "b"), (stamp(1, 10), "Dentist", "c")]
     made_up.recent = {k: (w, w + 5400, t) for w, t, k in made_up.events}
     made_up.whole, made_up.read = [((today + timedelta(days=1)).date(), "Bank holiday")], time.time()
     class Phone:
