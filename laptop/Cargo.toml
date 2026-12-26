@@ -1,0 +1,24 @@
+[package]
+name = "jarvis"
+version = "1.0.0"
+edition = "2024"
+description = "Jarvis on a Windows laptop: the phone app's page in a small native window"
+publish = false
+
+[dependencies]
+webview2-com = "0.39.1"
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_WinRT",
+  "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1.34"
+
+# Small and quick to start: everything in one piece, and nothing left in that isn't used
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

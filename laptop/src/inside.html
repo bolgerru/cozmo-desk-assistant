@@ -1,0 +1,28 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Jarvis</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;height:100vh;display:grid;place-content:center;justify-items:start;padding:0 32px;box-sizing:border-box;background:#0e1113;color:#eef1f1;font:16px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif}
+main{max-width:360px}
+h1{font-size:1.5rem;line-height:1.15;letter-spacing:-.018em;font-weight:650;margin:0 0 8px}
+p{margin:0 0 18px;color:#b1bbc0}
+input{width:100%;box-sizing:border-box;min-height:46px;border-radius:12px;border:1px solid #39444a;background:#171b1d;color:inherit;font:inherit;padding:0 14px;margin-bottom:12px}
+button{font:inherit;font-weight:620;min-height:44px;border:0;border-radius:12px;padding:0 20px;background:#62d6e8;color:#0e1113;cursor:pointer}
+button.plain{background:none;color:#62d6e8;padding:0 12px}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid #62d6e8;outline-offset:2px}
+#bad{color:#ff9a8f;margin:0 0 12px}
+[hidden]{display:none}
+</style>
+<main>
+<form id="setup" hidden><h1>Where is Jarvis?</h1><p>Type the address you use for him on your phone. It ends in .ts.net.</p>
+<input id="address" aria-label="Address" placeholder="jarvis.something.ts.net" spellcheck="false" autocomplete="off"><div id="bad" role="alert" hidden>That isn't a Tailscale address.</div><button>Connect</button></form>
+<section id="away" hidden><h1>Can't reach the PC</h1><p>Check that Tailscale is connected on this laptop, and that the PC is on. It tries again by itself every few seconds.</p>
+<button id="again">Try now</button><button class="plain" id="other">Change the address</button></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), say = words => window.chrome.webview.postMessage(words), which = '{{WHICH}}'
+$(which === 'away' ? 'away' : 'setup').hidden = false; $('bad').hidden = which !== 'bad'
+if (which !== 'away') { $('address').value = '{{ADDRESS}}'; $('address').focus() }
+$('setup').onsubmit = e => { e.preventDefault(); say('address ' + $('address').value) }
+$('again').onclick = () => say('again'); $('other').onclick = () => say('other')
+</script></html>
