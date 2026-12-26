@@ -1285,6 +1285,7 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
     screen = Screen(cli, lambda: listen.on_show(resting=dozing) or None if dozing or not on_charger(cli) else listen.on_show()
                     or (f"{time.localtime().tm_hour}:{time.localtime().tm_min:02d}", round(full(cli.battery_voltage), 1), "", 0, True))  # the time, and how full he is
     listen.loading.rest = cli.clear_screen
+    listen.jarvis_home.ready().may_look = lambda: orders.where == "home" and getattr(ears, "over_him", None) is None  # not while he drives or talks
     while True:
         if on_charger(cli) or cli.battery_voltage > 4.3:
             if time.monotonic() - felt > OFF_S:

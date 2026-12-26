@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -58,7 +59,7 @@ class Song(NamedTuple):
 
 def short(title: str) -> str:
     """Without "- Remastered 2011" or "(feat. ...)", which nobody wants read out."""
-    return re.sub(r"\s*[(\[](feat|ft|with|prod)\b[^)\]]*[)\]]|\s+- .*\b(remaster(ed)?|version|edit|mono|stereo|live|mix)\b.*$", "", title, flags=re.IGNORECASE).strip() or title
+    return re.sub(r"\s*[(\[](feat|ft|with|prod|remaster(ed)?)\b[^)\]]*[)\]]|\s+- .*\b(remaster(ed)?|version|edit|mono|stereo|live|mix)\b.*$", "", title, flags=re.IGNORECASE).strip() or title
 
 
 class Here:
@@ -144,15 +145,20 @@ class Web:
     def __init__(self):
         self.keys, self.access, self.until, self.song, self.hold = None, "", 0.0, None, 0.0
         self.lock, self.wake = threading.Lock(), threading.Event()
+        self.keys = self.saved()
+        if self.keys:
+            threading.Thread(target=self.run, daemon=True).start()
+
+    @staticmethod
+    def saved() -> dict | None:
         try:
             kept = json.loads(SAVED.read_text(encoding="utf-8"))
-            self.keys = {"client_id": kept["client_id"], "refresh": locked(base64.b64decode(kept["refresh"]), True).decode()}
+            return {"client_id": kept["client_id"], "refresh": locked(base64.b64decode(kept["refresh"]), True).decode()}
         except FileNotFoundError:
-            return
+            return None
         except (OSError, ValueError, KeyError) as e:
             print(f"(Spotify isn't linked: {e})", flush=True)
-            return
-        threading.Thread(target=self.run, daemon=True).start()
+            return None
 
     def run(self) -> None:
         while self.keys:
@@ -168,14 +174,16 @@ class Web:
     def look(self) -> Song | None:
         got = self.ask("GET", "/me/player")
         item = (got or {}).get("item")
+        where = ((got or {}).get("device") or {}).get("name") or "another device"
         self.song = Song(short(item["name"]), ", ".join(a["name"] for a in item.get("artists", [])), bool(got["is_playing"]), (got.get("progress_ms") or 0) / 1000,
-                         item["duration_ms"] / 1000, time.time(), (got.get("device") or {}).get("name", "another device")) if item else None
+                         item["duration_ms"] / 1000, time.time(), "" if where.lower() == socket.gethostname().lower() else where) if item else None
         return self.song
 
     def key(self) -> str:
         import requests
         with self.lock:
             if time.time() > self.until - 60:
+                self.keys = self.saved() or self.keys  # another program may have been given a newer key, and then the old one stops working
                 r = requests.post(f"{ACCOUNTS}/api/token", timeout=8, data={
                     "grant_type": "refresh_token", "refresh_token": self.keys["refresh"], "client_id": self.keys["client_id"]})
                 if r.status_code == 400:  # it lasts 180 days, whether it's used or not
@@ -243,7 +251,7 @@ MOVE = r"(play|put|move|switch|transfer) (it|this|that|the music|the song|spotif
 QUEUE = r"(queue|queue up|add) (?P<what>.+?)( to (the|my) queue| next)?"
 ASKED = r"(play|put on) (me )?(?P<what>.+?)( on spotify)?"
 KINDS = {"Smartphone": ("phone", "mobile", "iphone", "android"), "Computer": ("pc", "computer", "laptop", "desktop", "here"),
-         "Speaker": ("speaker", "speakers"), "TV": ("tv", "telly")}
+         "Speaker": ("speaker", "speakers", "echo", "echo dot", "alexa"), "TV": ("tv", "telly")}
 NOT_MUSIC = re.compile(r"\b(blocks?|cubes?|games?|weights|chin[- ]?ups?|with|fetch|dead|yourself|peekaboo|sneak|laps?|pyramid|stack|dance|outside|around|timer|alarm|briefing|news)\b")
 
 
@@ -289,7 +297,7 @@ class Player:
             close = difflib.get_close_matches(name, [n.lower() for n in lists], 1, 0.6)
             if close:
                 name = next(n for n in lists if n.lower() == close[0])
-                return {"context_uri": lists[name]}, f"Playing your playlist {name}."
+                return {"context_uri": lists[name]}, f"Playing your playlist {name.strip()}."
         by = re.fullmatch(r"(?P<song>.+) by (?P<artist>.+)", what)
         query = f"track:{by['song']} artist:{by['artist']}" if by else re.sub(r"^(some|a bit of|the (song|album|band)|songs by|music by|something by) ", "", what)
         got = self.web.ask("GET", "/search", {"q": query, "type": "track,artist,album", "limit": 3}) or {}
@@ -298,15 +306,17 @@ class Player:
         if not by and artists and same(artists[0]["name"]):
             return {"context_uri": artists[0]["uri"]}, f"Playing {artists[0]['name']}."
         if not by and albums and "album" in what:
-            return {"context_uri": albums[0]["uri"]}, f"Playing the album {albums[0]['name']}, by {albums[0]['artists'][0]['name']}."
+            return {"context_uri": albums[0]["uri"]}, f"Playing the album {short(albums[0]['name'])}, by {albums[0]['artists'][0]['name']}."
         if not tracks:
             raise Trouble("I couldn't find that on Spotify.")
         t = tracks[0]
-        return {"context_uri": t["album"]["uri"], "offset": {"uri": t["uri"]}, "track": t["uri"]}, f"Playing {t['name']}, by {t['artists'][0]['name']}."
+        return {"context_uri": t["album"]["uri"], "offset": {"uri": t["uri"]}, "track": t["uri"]}, f"Playing {short(t['name'])}, by {t['artists'][0]['name']}."
 
     def hear(self, heard: str) -> str | None:
         """What to say, once it's done, or None if it wasn't about music."""
         text = plainly(heard)
+        if self.web and not self.web.keys and SAVED.exists():  # linked since he was started
+            self.web = Web()
         try:
             return self.obey(text) if text else None
         except Trouble as e:

@@ -43,6 +43,7 @@ import sounddevice as sd
 from pycozmo import lights
 
 import cozmo_screen
+import jarvis_home
 import jarvis_spotify
 from owner import NAME, fill
 import jarvis_hear
@@ -318,7 +319,7 @@ def ask_claude(claude: str, question: str, history: deque) -> str:
     now, out = datetime.now(), signed_out()
     late = "He hasn't slept yet, so \"tomorrow\" may mean later today: say which day you mean, and if he wants something set for tomorrow, ask which day first. " if now.hour < 5 else ""
     college = f"Blackboard was signed out when you looked at {out}, so you can't check it until he signs in at the PC: use the calendar.\n" if out else ""
-    prompt = f"It is {now:%A %d %B %Y, %H:%M}. {late}{doing} {battery}\n{college}{notes.for_claude()}\n{told}\n{past}{NAME}: {question}\nJarvis:"
+    prompt = f"It is {now:%A %d %B %Y, %H:%M}. {late}{jarvis_home.ready().for_claude()}{doing} {battery}\n{college}{notes.for_claude()}\n{told}\n{past}{NAME}: {question}\nJarvis:"
     return ready.ask(claude, prompt, CLAUDE_TIMEOUT_S)
 
 
@@ -836,10 +837,27 @@ def due_now() -> str | None:
     if events is None:
         events = Coming(find_claude)
     if study.on or not rest.resting():  # studying, he still wants to know what's in his calendar
-        return alarms.due() or timers.due() or study.due() or events.due()
+        text = alarms.due() or timers.due() or study.due() or events.due()
+        about = jarvis_home.ready()
+        if text and about.out():  # said all the same, in case it's only the phone that is away
+            missed.setdefault(text, time.time())
+        return text or (welcome_back() if about.came_back() and not hushed() else None)
     if jarvis_day.HOURS[0] <= time.localtime().tm_hour < jarvis_day.HOURS[1]:
         events.keep_up()  # says nothing, but has the day ready for "good morning"
     return alarms.due() or timers.due()
+
+
+missed = {}  # what he said while the owner was out, and when
+
+
+def welcome_back() -> str | None:
+    """For when the owner comes home: what went off meanwhile, and what is next today. Nothing at all if there is neither."""
+    told = [f"At {time.strftime('%H:%M', time.localtime(at))}: {text}" for text, at in missed.items() if not text.startswith("Heads up.")][-3:]
+    missed.clear()
+    soon = min(((when, title) for when, title, _ in events.events if 0 < when - time.time() < 3 * 3600), default=None) if events else None
+    lines = (["While you were out, this went off. " + " ".join(told)] if told else []) \
+        + ([f"{soon[1]} is at {time.strftime('%H:%M', time.localtime(soon[0]))}."] if soon else [])
+    return " ".join(lines) or None
 
 
 def unsaid(text: str) -> None:
