@@ -126,7 +126,7 @@ nav button[aria-current]{color:var(--act);box-shadow:inset 0 3px var(--act)}
     <div id="ways"></div>
   </section>
   <section class="page" id="p-robot" hidden>
-    <div id="eyes-box"><p id="eyes-say">See what he sees. Nothing is saved, and his back lights turn red while you watch.</p><canvas id="eyes-pic" width="320" height="240" role="img" aria-label="His camera" hidden></canvas>
+    <div id="eyes-box"><p id="eyes-say">See what he sees. Nothing is saved, and his back lights turn red while you watch.</p><canvas id="eyes-pic" width="960" height="720" role="img" aria-label="His camera" hidden></canvas>
       <div id="look" hidden><button data-tilt="12">Look up</button><button data-tilt="-12">Look down</button></div></div>
     <div class="bar"><button class="go" id="watch" style="flex:1">Open his camera</button></div>
     <div id="moving">
@@ -271,7 +271,8 @@ async function watch() {
       if (r.status === 200) {
         const pic = await createImageBitmap(await r.blob())
         if (!watching) break
-        pen.drawImage(pic, 0, 0, 320, 240); pic.close()
+        pen.drawImage(pic, 0, 0, 960, 720); pic.close()
+        mark(pen, JSON.parse(r.headers.get('X-Sees') || '[]'))
         count = +r.headers.get('X-Count'); last = Date.now()
         $('eyes-pic').hidden = $('look').hidden = false; $('eyes-say').textContent = ''
       } else if (r.status !== 204) { wait = 2000; blind("Can't reach his camera. His program isn't running, or needs a restart.") }
@@ -280,10 +281,23 @@ async function watch() {
     if (wait) await new Promise(r => setTimeout(r, wait))
   }
 }
+// An outline and a name on each thing he recognises. The picture is 320 by 240, drawn three times as big
+function mark(pen, things) {
+  pen.lineWidth = 6; pen.lineJoin = 'round'; pen.font = '600 38px system-ui, sans-serif'; pen.textBaseline = 'middle'
+  for (const {what, at} of things) {
+    const p = at.map(([x, y]) => [x * 3, y * 3]), color = what === 'Face' ? '#62d6e8' : what === 'Charger' ? '#8fe08a' : '#ffbe55'
+    pen.beginPath(); p.forEach(([x, y]) => pen.lineTo(x, y)); pen.closePath(); pen.strokeStyle = color; pen.stroke()
+    const wide = pen.measureText(what).width + 24, left = Math.max(0, Math.min(960 - wide, Math.min(...p.map(q => q[0])) - 3))
+    const high = Math.min(...p.map(q => q[1])), y = Math.max(0, Math.max(...p.map(q => q[1])) - high > 170 ? high : high - 56)  // inside a big one, so a stack's names stay apart
+    pen.fillStyle = color; pen.beginPath(); pen.roundRect(left, y, wide, 50, 10); pen.fill()
+    pen.fillStyle = '#0e1113'; pen.fillText(what, left + 12, y + 27)
+  }
+  $('eyes-pic').setAttribute('aria-label', 'His camera' + (things.length ? ', showing ' + things.map(t => t.what.toLowerCase()).join(', ') : ''))
+}
 function blind(why) { if (watching) { $('eyes-pic').hidden = $('look').hidden = true; $('eyes-say').textContent = why } }
 function unwatch() {
   if (!watching) return
-  watching = false; tilt = 6; $('eyes-pic').hidden = $('look').hidden = true; $('eyes-pic').getContext('2d').clearRect(0, 0, 320, 240)
+  watching = false; tilt = 6; $('eyes-pic').hidden = $('look').hidden = true; $('eyes-pic').getContext('2d').clearRect(0, 0, 960, 720)
   $('watch').textContent = 'Open his camera'; $('eyes-say').textContent = 'See what he sees. Nothing is saved, and his back lights turn red while you watch.'
 }
 

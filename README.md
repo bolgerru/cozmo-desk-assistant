@@ -19,7 +19,7 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
   Asks "headphones or speakers?" when he can't tell, switches the PC's sound over, and sets how loud each is.
 - **Notice you.** Once your phone is paired with the PC, he knows by Bluetooth whether you're about. Coming home, he asks how the exam went or reminds you of something, written afresh each time by a Claude that sees your calendar and lists but never your messages.
 - **Phone app.** A page served by the PC (`start_app.cmd`): your day, your lists, what was said, what he has learned, typed questions, a live view
-  through his camera, a map of what he knows of the desk, and alerts when he is stuck or a deadline is near. Buttons, taps on the map and typed orders move him, inside the same
+  through his camera with what he recognises outlined, a map of what he knows of the desk, and alerts when he is stuck or a deadline is near. Buttons, taps on the map and typed orders move him, inside the same
   fence as ever. Tried on a pretend desk so far; `MAY_MOVE` in `jarvis_link.py` switches it off. It is reached
   through [Tailscale](https://tailscale.com), only by your own login: `tailscale serve --bg 47560`. Never use `tailscale funnel`, which is the open internet.
 - **Learn.** Keeps notes of what worked (speed, aim, how far his treads skid) and picks what works best.

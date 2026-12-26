@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cozmo_learn
 import jarvis_alerts
+import jarvis_sights
 import jarvis_extras as extras
 import jarvis_home
 import jarvis_talk
@@ -419,7 +420,7 @@ class Talk:
 
 
 pool = ThreadPoolExecutor(4)
-notes, plan, talk, alerts = Notes(), Plan(), Talk(), jarvis_alerts.Alerts()
+notes, plan, talk, alerts, sights = Notes(), Plan(), Talk(), jarvis_alerts.Alerts(), jarvis_sights.Sights()
 
 
 def change_list(do: str, name: str, item: str) -> None:
@@ -496,7 +497,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(json.loads(body) if code == 200 else {"where": None})
             if url.path == "/api/eyes" and self.headers.get("X-Jarvis") == "1":  # 204: no newer picture yet. Never kept anywhere
                 code, body, count = him("GET", f"/eyes?after={int(get.get('after', 0))}")
-                return self.send(code, body, "image/jpeg", ("X-Count", count)) if code in (200, 204) else self.answer({"error": "He can't be reached."}, 503)
+                sees = json.dumps(sights.show(body), separators=(",", ":")) if code == 200 else "[]"
+                return self.send(code, body, "image/jpeg", ("X-Count", count), ("X-Sees", sees)) if code in (200, 204) else self.answer({"error": "He can't be reached."}, 503)
             if url.path == "/api/weather":
                 return self.answer({"text": extras.today()})
             if url.path == "/api/lists":
