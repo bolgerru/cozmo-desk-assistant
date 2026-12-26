@@ -110,14 +110,15 @@ class Ready:
             folder.cleanup()
         threading.Thread(target=close, daemon=True).start()
 
-    def ask(self, claude: str, prompt: str, timeout: float) -> str:
+    def ask(self, claude: str, prompt: str, timeout: float, files: list[dict] = ()) -> str:
+        """files: what jarvis_files.blocks() made of any the owner attached in the app."""
         with self.lock:
             got, self.waiting = self.waiting, None
         if got and got[0].poll() is not None:
             self.end(got)
             got = None
         run, folder, _ = got or self.start(claude)
-        message = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}}
+        message = {"type": "user", "message": {"role": "user", "content": [*files, {"type": "text", "text": prompt}]}}
         try:
             out, _ = run.communicate(json.dumps(message) + "\n", timeout=timeout)
         except subprocess.TimeoutExpired:

@@ -456,8 +456,8 @@ class BlockGames(PyramidPlay):
                 why, gone = desk.drive_curve(cozmo_curves.Path(points, length, seconds, False, r))
                 desk.unseen += 2
                 if why == "edge":
-                    desk.driver.travel("back", min(30, gone))
-                    raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+                    desk.met_edge(gone, 30)
+                    return False
                 desk.say(f"  circles: {why} after {gone:.0f} of {length:.0f} mm, {r} mm wide each side")
                 return why == "done"
         return False

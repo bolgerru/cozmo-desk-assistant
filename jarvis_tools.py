@@ -64,9 +64,9 @@ def claude_env() -> dict:
     return {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
 
 
-def claude_args(only: str | None = None, blackboard: bool = True) -> list[str]:
-    """Tool limits for a Claude run: the read-only list, or just the one tool named. Blackboard can be left out."""
-    allowed = [only] if only else [t for t in ALLOWED if blackboard or not t.startswith(BLACKBOARD)]
+def claude_args(only: str | list[str] | None = None, blackboard: bool = True) -> list[str]:
+    """Tool limits for a Claude run: the read-only list, or just the one tool named, or those. Blackboard can be left out."""
+    allowed = [only] if isinstance(only, str) else [t for t in ALLOWED if t in only] if only else [t for t in ALLOWED if blackboard or not t.startswith(BLACKBOARD)]
     removed = [t for t in ALLOWED + REMOVED if t not in allowed]
     args = ["--tools", "", "--setting-sources", "user", "--permission-mode", "dontAsk",
             "--allowedTools", ",".join(allowed), "--disallowedTools", ",".join(removed)]

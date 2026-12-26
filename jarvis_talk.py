@@ -17,6 +17,7 @@ SAVED = Path(__file__).resolve().with_name("talk.jsonl")
 HIDDEN = "(not kept: it had a code or a password in it)"
 lock = threading.Lock()
 waiting = ""  # what he has heard and not answered yet
+told = ""  # an answer from the app that he is about to say, and which is kept already
 
 
 def fit(text: str) -> str:
@@ -30,7 +31,10 @@ def heard(text: str | None) -> None:
 
 def said(text: str, by: str = "voice", path: Path | None = None) -> None:
     """Write down what he says, with what it answers. Never raises: a full disk mustn't silence him."""
-    global waiting
+    global waiting, told
+    if text == told:
+        told = ""
+        return
     asked, waiting = waiting, ""
     if by == "voice" and os.environ.get("JARVIS_NO_CARD"):
         return  # a pretend run

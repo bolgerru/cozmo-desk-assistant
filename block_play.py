@@ -3,6 +3,7 @@
 Not a script. All driving goes through cozmo_desk.py's fence checks and cozmo_explore.py's stops.
 """
 
+import contextlib
 import json
 import math
 import threading
@@ -15,6 +16,7 @@ import numpy as np
 import pycozmo
 
 import block_finder
+import block_shape
 import cozmo_learn
 from cozmo_learn import learner
 import cozmo_desk
@@ -307,6 +309,9 @@ class BlockPlay:
         self.leave_open = None  # a Block: put_aside() keeps the way to it clear
         self.open_sides = (0,)  # and from which of its sides, in quarter turns from the one he sees. Any will do to pick it up, but not to pull it in
         self.looked = -math.inf  # when he last had a proper look
+        self.shape = block_shape.load()  # for telling that something is a block when he can't read its symbol
+        self.shapes = []  # where they stood in the last look, on his map, whether or not he could read them
+        self.strangers = []  # the ones that aren't any block he knows of: he goes round them, and looks there first for one he has lost
         self.handling = False  # busy with a block, when he mustn't be cut short: he hears his name all the same, and answers in breather()
         self.pressed_by = 0  # mm past touching, the last time he reached for a top block
         self.higher = 0.0  # mm above ON_TOP to try for the top block, after a miss
@@ -361,9 +366,10 @@ class BlockPlay:
         self.shifting = True
         try:
             self.desk.say(f"  no way round block {near[0]}, so he's moving it")
-            if not self.do_pick_up(near[0]):
-                return False
-            self.put_aside()
+            with self.unasked():
+                if not self.do_pick_up(near[0]):
+                    return False
+                self.put_aside()
             return not self.holding
         finally:
             self.shifting, self.shifted = False, time.monotonic()
@@ -452,6 +458,9 @@ class BlockPlay:
         self.desk.blocks = [b.middle() for b, _ in self.known.values()]
         if self.maybe_loose and all(math.dist(self.maybe_loose, b) > 44 for b in self.desk.blocks):
             self.desk.blocks.append(self.maybe_loose)
+        self.desk.blocks += [s for s in self.strangers if all(math.dist(s, b) > 50 for b in self.desk.blocks)]
+        tall = (self.stacked[1], *(getattr(self, "pyramid", None) or ())[1:2]) if self.stacked else ()
+        cozmo_desk.body["stacks"] = tuple(self.known[n][0].middle() for n in tall if n in self.known)  # a block he holds doesn't pass over these
         under = self.known[self.stacked[1]][0] if self.stacked and self.stacked[1] in self.known else None
         now = self.stacked and (self.stacked, under and (round(under.x), round(under.y)))
         if now != self.saved_stack:
@@ -485,6 +494,15 @@ class BlockPlay:
         self.known = {n: k for n, k in self.known.items() if n not in gone}
 
     own_idea = False  # playing without having been asked, so not a word about it
+
+    @contextlib.contextmanager
+    def unasked(self):
+        """Nobody told him to, so not a word: moving a block out of his own way, he said "Got it" (on the pretend desk)."""
+        was, self.own_idea = self.own_idea, True
+        try:
+            yield
+        finally:
+            self.own_idea = was
 
     def tell(self, text: str, face: str = "Happiness") -> None:
         """Say what has just happened, without turning to the owner. Can be cut off by the wake phrase."""
@@ -528,7 +546,8 @@ class BlockPlay:
             up = self.head_up()
             matrix = camera_matrix(self.cli, gray.shape[1])
             level = block_finder.levelled(gray, matrix, up) if abs(up) > 0.01 else gray
-            shapes = [(f, r) for f, r in block_finder.block_shapes(level, matrix, self.symbols) if f < 300 and abs(r) < 90]
+            shapes = [(f, r) for f, r in [*block_finder.block_shapes(level, matrix, self.symbols), *(s[:2] for s in block_shape.find_shapes(level, matrix, self.shape))]
+                      if f < 300 and abs(r) < 90]
             if shapes:
                 near.append(min(shapes))
         if len(near) < 3 or 2 * len(near) <= taken:
@@ -537,6 +556,42 @@ class BlockPlay:
         f += CAMERA_AHEAD + block_finder.BLOCK_MM / 2
         return [(x + f * math.cos(heading) - r * math.sin(heading), y + f * math.sin(heading) + r * math.cos(heading))]
 
+    def agreed(self, sights: list[list[tuple[float, float]]]) -> list[tuple[float, float]]:
+        """Middles on his map of the shapes that most of the pictures show, from each picture's (mm ahead, mm to his right)."""
+        x, y, heading = self.desk.where()
+        c, s, half = math.cos(heading), math.sin(heading), block_finder.BLOCK_MM / 2
+        found, everything = [], [p for picture in sights for p in picture]
+        for p in everything:
+            near = [q for q in everything if abs(q[1] - p[1]) < 15 and abs(q[0] - p[0]) < 12 + 0.1 * p[0]]
+            if len(near) < 2 or 2 * len(near) <= len(sights):
+                continue
+            ahead, across = np.median(near, axis=0)
+            ahead += CAMERA_AHEAD + half
+            spot = float(x + ahead * c - across * s), float(y + ahead * s + across * c)
+            if all(math.dist(spot, other) > 40 for other in found):
+                found.append(spot)
+        return found
+
+    def keep_strangers(self, blocks: list[Block]) -> None:
+        """Shapes that are none of his blocks, as far as he knows, or one he can't read from here. They count until a good look shows nothing there."""
+        x, y, heading = self.desk.where()
+        ours = [b.middle() for b in blocks] + [b.middle() for b, _ in self.known.values()]
+        ours += [(x + (NOSE + 22) * math.cos(heading), y + (NOSE + 22) * math.sin(heading))] if self.holding else []
+        front, right = cozmo_desk.FRONT_EDGE - REAR, cozmo_desk.RIGHT_EDGE
+        kept = [s for s in self.strangers if not covers(x, y, heading, *s, sure=True)]
+        # Not by the charger and the Xbox, whose corners now and then pass for one, nor off the desk: the bed did too
+        fresh = [s for s in self.shapes if 20 < s[0] < front - 5 and -cozmo_desk.MOUSE_PAD_LEFT - 20 < s[1] < right - 5]
+        missing = len([n for n in self.numbers if n not in self.known and n != self.holding])  # all accounted for, there's nothing else it could be
+        spots = [s for s in [*fresh, *kept] if all(math.dist(s, o) > 60 for o in ours)]
+        now = []
+        for spot in spots:
+            if len(now) < missing and all(math.dist(spot, other) > 50 for other in now):
+                now.append(spot)
+        for spot in now:
+            if all(math.dist(spot, old) > 50 for old in self.strangers):
+                self.desk.say(f"  something block-shaped at {place_words(*spot).split(' (')[0]}, but he can't read which block it is")
+        self.strangers = now
+
     def look_now(self, count: int = 5, head: float = 0.0) -> tuple[list[Block], int]:
         """The blocks in view, nearest first, and how many pictures that is from.
 
@@ -544,12 +599,14 @@ class BlockPlay:
         """
         self.desk.aim_head(head)
         self.desk.still(0.2)
-        seen, taken, tops, rows, perched = {}, 0, {}, {}, {}
+        seen, taken, tops, rows, perched, shapes = {}, 0, {}, {}, {}, []
         for gray in self.pictures(count, 3.5):
             taken += 1
             up = self.head_up()
             level = block_finder.levelled(gray, camera_matrix(self.cli, gray.shape[1]), up) if abs(up) > 0.01 else gray  # as blocks_in() sees it
             here = self.blocks_in(gray, up)
+            if abs(head) < 0.01:
+                shapes.append([s[:2] for s in block_shape.find_shapes(level, camera_matrix(self.cli, gray.shape[1]), self.shape)])
             above = [] if self.holding or abs(head) > 0.01 or not any(b["ahead"] < STACK_SEEN for b in here) else \
                 block_finder.find_blocks(level, camera_matrix(self.cli, gray.shape[1]), self.symbols, floor=block_finder.BLOCK_MM)
             for b in here:
@@ -583,7 +640,7 @@ class BlockPlay:
                         tops.setdefault(b["number"], []).append(top)
             if count < 5 and seen and all(len(places) >= 2 for places in seen.values()):  # nothing yet: use every picture
                 break
-        self.tops = tops
+        self.tops, self.shapes = tops, self.agreed(shapes)
         x, y, heading = self.desk.where()
         if taken:
             self.looks += 1
@@ -655,6 +712,9 @@ class BlockPlay:
             if taken < 3 or any(n == b.number for b in blocks) or (self.stacked and n == self.stacked[0]):
                 continue
             mx, my = old.middle()
+            if any(math.dist(s, (mx, my)) < 45 and all(math.dist(s, b.middle()) > 40 for b in blocks) for s in self.shapes):
+                self.missed.pop(n, None)  # a block stands there, though he can't read it from here: more likely that one than not
+                continue
             hidden = any(math.dist(b[:2], (x, y)) < math.dist((mx, my), (x, y))
                          and abs(math.remainder(math.atan2(b.y - y, b.x - x) - math.atan2(my - y, mx - x), math.tau)) < 0.3
                          for b in blocks)
@@ -667,18 +727,21 @@ class BlockPlay:
                     self.known = {k: v for k, v in self.known.items() if k not in self.stacked}
                 else:
                     self.forget(n)
+        if taken:
+            self.keep_strangers(blocks)
         self.share()
         return blocks
 
     def check_marks(self, blocks: list[Block]) -> None:
         """A block nobody has touched, just where he saw it when he was sure of his place, shows that he still is, and saves him a look at the logo.
-        If it's somewhere else, he's out or somebody moved it, so he looks at the logo next. It never moves him on his map: he sees a block
+        If it's somewhere else, somebody has most likely moved it, and he only looks at the logo if it could well be him. It never moves him on his map: he sees a block
         only to about 15 mm, which is also how far out he usually is."""
         desk = self.desk
         if desk.slipped or self.holding:  # he has been pushing them about
             self.marks.clear()
             return
         fresh = desk.unseen <= 1 and desk.since["all_turn"] < 4 and not desk.since["vouches"]
+        moved, still = [], []
         for b in blocks:
             if self.stacked and b.number == self.stacked[0]:
                 continue
@@ -689,10 +752,22 @@ class BlockPlay:
                 continue
             out = math.dist(mark.middle(), b.middle())
             if out > 45:
-                desk.say(f"  block {b.number} seems to be {out:.0f} mm from where it was, so he'll check his place")
+                moved.append((b, out, (b.middle()[0] - mark.middle()[0], b.middle()[1] - mark.middle()[1])))
+            elif out < 20:
+                still.append((b, out))
+        if moved:
+            # In his last 400 looks at the logo he was over 45 mm out 3 times in 100, so a block that far from its place has nearly always been moved
+            # (the owner: "he needs to trust himself more"). Only if every block seems to have moved the same way is it more likely him.
+            together = len(moved) > 1 and not still and max(math.dist(one[2], other[2]) for one in moved for other in moved) < 25
+            doubt = together or (not still and len(moved) == 1 and moved[0][1] < desk.may_be_out())
+            for b, out, _ in moved:
+                desk.say(f"  block {b.number} seems to be {out:.0f} mm from where it was, so " + ("he'll check his place" if doubt else "somebody has moved it"))
+                self.marks.pop(b.number)
+            if doubt:
                 desk.unseen = max(desk.unseen, CHECK_EVERY)
                 self.marks.clear()
                 return
+        for b, out in still:
             if out < 15 and desk.unseen > 1 and desk.since["vouches"] < 2:  # the logo is still what he goes by, so not for ever
                 desk.say(f"  block {b.number} is where it was ({out:.0f} mm), so his place is near enough")
                 desk.unseen, desk.since["vouched"] = 1, desk.since["all_turn"]
@@ -791,6 +866,12 @@ class BlockPlay:
                 gone = gone or number not in self.known
         if gone:
             self.tell("Oh. The block's not there any more. I'll look for it.", "Surprise")
+        for spot in list(self.strangers):  # something block-shaped that he couldn't read: that will be it
+            way = math.atan2(spot[1] - desk.where()[1], spot[0] - desk.where()[0])
+            view = self.sight_of(Block(spot[0] - 22.5 * math.cos(way), spot[1] - 22.5 * math.sin(way), way, 0))
+            block = wanted() if view and self.go_view(view) else None
+            if block:
+                return block
         covered = np.zeros(len(cozmo_desk.CELLS), bool)
         rounds, started = 0, time.monotonic()
         for _ in range(MOST_VIEWS):
@@ -926,8 +1007,7 @@ class BlockPlay:
         self.desk.unseen = max(self.desk.unseen, CHECK_EVERY)  # so sure_of_place() looks for the logo next time
         why, gone = self.desk.driver.travel("forward", distance, allowed, steer=steer, speed=SPEED)
         if why == "edge":
-            self.desk.driver.travel("back", min(30, gone))
-            raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+            gone -= self.desk.met_edge(gone, 30)
         time.sleep(0.3)
         return why, gone
 
@@ -961,9 +1041,14 @@ class BlockPlay:
 
     def newcomer(self, tx: float, ty: float, target: Block) -> bool:
         """Whether another block, perhaps only just spotted, is close to his way there."""
-        x, y, _ = self.desk.where()
-        return any(math.dist(b, target.middle()) > 50 and path_distance(x, y, tx, ty, *b) < min(68, math.dist((x, y), b) - 3)
-                   for b in list(self.desk.blocks))
+        x, y, heading = self.desk.where()
+        others = [b for b in list(self.desk.blocks) if math.dist(b, target.middle()) > 50]
+        if any(path_distance(x, y, tx, ty, *b) < min(68, math.dist((x, y), b) - 3) for b in others):
+            return True
+        way = math.atan2(ty - y, tx - x)
+        if math.cos(way - heading) < 0 or math.hypot(tx - x, ty - y) < 30:  # backwards, or a nudge: the line above will do
+            return False
+        return bool(self.holding) and cozmo_desk.drive_knocks(x, y, heading, tx, ty, others, 34)  # the turn too, as his tail swings wide with one up
 
     def step_to(self, tx: float, ty: float, target: Block | None = None, facing: float | None = None) -> bool:
         """Like go_to, but exact, for small moves too. False if there isn't room or he was stopped. facing: how he should end up, if he can."""
@@ -975,17 +1060,16 @@ class BlockPlay:
         if far > 45 and facing is not None and not (target and self.newcomer(tx, ty, target)):
             path = desk.curve_to(tx, ty, facing)
             if path:
-                known = len(desk.blocks)
                 why, gone = desk.drive_curve(path)
                 desk.unseen += 2  # as below
                 if why == "edge":
-                    desk.driver.travel("back", min(30, gone))
-                    raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+                    desk.met_edge(gone, 30)
+                    return False
                 x, y, heading = desk.where()
                 far = math.hypot(tx - x, ty - y)
                 if why == "done" and far < 9:
                     return True
-                if why == "bump" or len(desk.blocks) > known and target and self.newcomer(tx, ty, target):
+                if why == "bump" or target and self.newcomer(tx, ty, target):
                     return False
                 if far < 4:
                     return True
@@ -996,6 +1080,15 @@ class BlockPlay:
         if plan_turn(x, y, heading, way, BLOCK_ROOM - 4) is None:
             return False
         desk.face(way)
+        was, (x, y, _) = (x, y), desk.where()
+        if math.dist(was, (x, y)) > 8 and not backwards:  # he had to move first, to have room to turn, or swung about with a block up: aim again
+            far = math.hypot(tx - x, ty - y)
+            if far < 6:
+                return True
+            way = math.atan2(ty - y, tx - x)
+            if plan_turn(x, y, desk.heading, way, BLOCK_ROOM - 4) is None:
+                return False
+            desk.face(way)
         if not all(fits(x + (tx - x) * i / 8, y + (ty - y) * i / 8, way, BLOCK_ROOM - 1, OPEN_WALLS) for i in range(9)):
             return False
         if target and far > 50 and not backwards and self.watcher:  # a moment for the watcher to check what's ahead
@@ -1178,8 +1271,7 @@ class BlockPlay:
                         desk.driver.most_bend = usual
                     total += gone
                     if why == "edge":
-                        desk.driver.travel("back", min(30, gone))
-                        raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+                        total -= desk.met_edge(gone, 30)
                     if why != "done":
                         return why, total, block
             finally:
@@ -1231,8 +1323,7 @@ class BlockPlay:
             why, gone = ("done", 0.0) if left < short + 5 else desk.driver.travel("forward", left - short, allowed, steer=hold.steer, speed=SPEED)
             total += gone
             if why == "edge":
-                desk.driver.travel("back", min(30, gone))
-                raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+                total -= desk.met_edge(gone, 30)
             if why != "done":
                 return why, max(0.0, total), block
             if high:
@@ -1516,6 +1607,7 @@ class BlockPlay:
                 desk.say(f"  not lifted: nothing on his lift (the view up looks {like:.2f} the same)")
             else:
                 self.holding, self.held_view, self.held_front = block.number, full, self.front_view()
+                self.marks.pop(block.number, None)  # he's moving that one himself
                 self.forget(block.number)
                 desk.say(f"  picked up block {block.number}" + ("" if like is None else f" (view up {like:.2f} the same)"))
                 desk.hub = desk.hub_clear_of(list(desk.blocks)) or desk.hub  # if this one was in front of his charger, he has his usual turning spot back
@@ -2237,6 +2329,7 @@ class BlockPlay:
                 self.known = {n: k for n, k in self.known.items() if n != top}
                 self.note(under)
                 self.holding, self.held_view, self.held_front = top, full, self.front_view()
+                self.marks.pop(top, None)  # he's moving that one himself
                 self.share()
                 return "crooked"
             if any(b.number == top for b in seen):  # knocked off on to the desk
@@ -2257,6 +2350,7 @@ class BlockPlay:
             self.known = {n: k for n, k in self.known.items() if n != top}
             self.note(under)
             self.holding, self.held_view, self.held_front = top, full, self.front_view()
+            self.marks.pop(top, None)  # he's moving that one himself
             self.share()
             return "held"
         finally:

@@ -27,12 +27,31 @@ PORT = 47554
 MAY_MOVE = True  # moves from the app. Passed on the pretend desk: 13 runs with app moves, then the usual six
 WATCH_S = 4.0  # nobody has asked for a picture for this long, so nobody is watching
 ORDER_S = 30.0
+ORDERED_S = 20.0  # just told to move, he does that instead of also saying so
+SAY_S = 45.0  # an answer from the app is worth saying for this long
+SAY_MOST = 320  # letters. The rest is there to read
 AGAIN_S = 1.5  # no pictures for this long while somebody watches, so his camera needs switching on again
 LIGHT_S = 3.0
 REFUSED = "No room", "He can't find a way", "Battery low"  # how the lines start that say a move isn't going to happen
 TILT_S = 2.0  # after that he has moved on
 SHORT = {"home": "home", "out": "out", "stay": "stay", "look": "keep_looking", "carry on": "carry_on"}  # find_order() in cozmo_alive.py
 LOWEST, HIGHEST = -20, 42  # degrees, for his head
+
+
+def aloud(text: str) -> str:
+    """An answer written for reading, as something short enough to listen to."""
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "a link", re.sub(r"[*_`#>|]+", "", text))
+    lines = [re.sub(r"^\s*(?:[-•]|\d+[.)])\s+", "", line).strip() for line in text.splitlines()]
+    text = " ".join(line if line[-1] in ".!?:,;" else line + "." for line in lines if line)
+    if len(text) <= SAY_MOST:
+        return text
+    said = ""
+    for part in re.split(r"(?<=[.!?])\s+", text):
+        if len(said) + len(part) > SAY_MOST:
+            break
+        said += part + " "
+    return (said or text[:SAY_MOST].rsplit(" ", 1)[0] + "... ") + "The rest is in the app."
 
 
 class Link:
@@ -44,12 +63,16 @@ class Link:
         self.order, self.tilt = None, None  # (when, plan), (when, degrees)
         self.mine = False  # whether what he's doing was asked for in the app
         self.said = ""  # what came of the last order
+        self.words, self.ordered = None, -1e9  # an answer to say aloud: (when, text), and when he was last told to move
+        self.asleep = False  # his eyes are shut on his charger, at night or in the dark: then he says no answers from the app either
+        self.near = lambda: False  # cozmo_alive.py: whether the owner is in the room
         self.last = {}  # what he knew of the desk when he was last out
         self.face = None  # when he last saw a face, cm out and cm right. Kept in memory only, and only the last one
         self.desk = {}  # where the edges and the monitor are, for the app's map
         self.state = dict  # cozmo_alive.py: how he is, for the app
         self.resting = lambda: False
         self.short, self.place, self.claude = lambda text: None, lambda: "", ""  # cozmo_alive.py: its fixed orders, where he is, and which Claude to run
+        self.own, self.kept, self.drop = lambda text: None, dict, lambda kind, at: False  # cozmo_alive.py: his alarms, timers, focus and quiet time by fixed rules
         self.ai = Interpreter()  # its own, as his ears may be using theirs
 
     # His camera.
@@ -135,11 +158,13 @@ class Link:
         if self.resting() and not anyway:
             return {"resting": True, "error": "He has been told to be quiet, and his motors are loud."}
         with self.lock:
-            self.order, self.said = (time.monotonic(), plan), ""
+            self.order, self.said, self.ordered = (time.monotonic(), plan), "", time.monotonic()
         return {"ok": True}
 
     def typed(self, text: str) -> dict:
         """What the owner typed in the app. {"order": False} if it isn't one, or else what to answer."""
+        if done := self.own(text):  # "wake me at half ten", "stay quiet for an hour": no Claude for these, as when they're said aloud
+            return {"order": True, "say": done}
         short = self.short(text)
         plan = {"moves": [{"do": SHORT[short]}], "say": "Okay."} if short in SHORT else self.ai.plan(self.claude, text, self.place())
         if plan is None:
@@ -155,6 +180,26 @@ class Link:
         if got.get("resting"):
             return {"order": True, "say": 'He has been told to be quiet, and his motors are loud. To move him all the same, type it again with "anyway".'}
         return {"order": True, "say": got.get("error") or plan["say"] + (" He's on his charger, so he drives off it first." if where == "home" else "")}
+
+    # What is answered in the app, he says too, but only with the owner in the room (owner asked).
+    def tell(self, text: str) -> bool:
+        """An answer the app has just given. False if he won't say it: nobody there, told to be quiet, or already busy doing what was asked."""
+        text = aloud(text)
+        if not text or self.resting() or not self.near() or time.monotonic() - self.ordered < ORDERED_S:
+            return False
+        with self.lock:
+            self.words = time.monotonic(), text
+        return True
+
+    def to_say(self) -> str | None:
+        """What to say now, once. Late, it's dropped: they have read it by then."""
+        with self.lock:
+            words, self.words = self.words, None
+        return words[1] if words and time.monotonic() - words[0] < SAY_S and not self.resting() and self.near() else None
+
+    def silent(self) -> bool:
+        """Whether to do what the app asked without a sound, as whoever asked isn't there to hear it."""
+        return self.mine and not self.near()
 
     def waiting(self) -> bool:
         with self.lock:
@@ -195,7 +240,11 @@ class Link:
             how = self.state()
         except Exception as e:  # half way through a change. The app asks again in a second
             how = {"trouble": type(e).__name__}
-        return {**how, "desk": self.desk, "waiting": self.waiting(), "said": self.said, "resting": bool(self.resting()), "moves": MAY_MOVE}
+        try:
+            kept = self.kept()
+        except Exception as e:
+            kept = {"trouble": type(e).__name__}
+        return {**how, "own": kept, "desk": self.desk, "waiting": self.waiting(), "said": self.said, "resting": bool(self.resting()), "moves": MAY_MOVE}
 
 
 link = Link()
@@ -245,6 +294,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, json.dumps(link.ask(got["moves"], got.get("anyway") is True)).encode())
             if self.path == "/say":
                 return self.reply(200, json.dumps(link.typed(str(got["text"])[:300])).encode())
+            if self.path == "/tell":
+                return self.reply(200, json.dumps({"ok": link.tell(str(got["text"]))}).encode())
+            if self.path == "/drop":  # one of his timers, alarms or reminders for a moment
+                return self.reply(200, json.dumps({"ok": bool(link.drop(str(got["kind"]), float(got["at"])))}).encode())
             if self.path == "/tilt":
                 link.tilt = time.monotonic(), max(LOWEST, min(HIGHEST, float(got["degrees"])))
                 return self.reply(200, b'{"ok": true}')

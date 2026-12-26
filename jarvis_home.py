@@ -26,8 +26,11 @@ UP_FROM = 6  # the hour from which taking it off always means getting up
 EARLY, SLEPT_S = 4, 2 * 3600  # and from this hour if it had been on that long. Less is only a look at it in the night
 NEAR_S, GONE_S = 60, 20  # how often to look while it's here, and while it's away, when coming back should be noticed soon
 MISSES = 3  # in a row before it counts as gone: a phone asleep in a pocket misses one now and then
+SURE_S = 10 * 60  # how long having found it counts for. He doesn't look while he's out on the desk
 GREET_S = 5 * 60  # later than this after coming back is too late for a welcome
 AWAY_S = 20 * 60  # away for at least this long before coming back is worth anything
+CHARGING_S = 14 * 3600  # on its charger for longer than this, the phone must have forgotten to say it was taken off
+TRIP_S = 120  # less than this is only the phone missing a look or two
 
 
 async def near(device_id: str) -> bool:
@@ -66,6 +69,8 @@ class Home:
         self.here = None  # True or False, or None while he doesn't know
         self.since = time.time()  # when that last changed
         self.missed, self.back_after, self.back_at = 0, 0.0, 0.0
+        self.looked = 0.0  # when the phone was last found near
+        self.trip = None  # the last time out: (when they went, when they were back). In memory only, like the rest
         self.may_look = lambda: False  # cozmo_alive.py says when it won't disturb him
         self.device_id = None
         try:
@@ -93,21 +98,28 @@ class Home:
         if it:
             if self.here is False:
                 self.back_after, self.back_at = now - self.since, now
+                if now - self.since > TRIP_S:
+                    self.trip = self.since, now
                 print("The phone is back in range.", flush=True)
             if self.here is None:
                 print("The phone is in range.", flush=True)
             if self.here is not True:
                 self.since = now
-            self.here, self.missed = True, 0
+            self.here, self.missed, self.looked = True, 0, now
             return
         self.missed += 1
-        if self.missed >= MISSES and self.here is not False:
+        if self.missed >= MISSES and self.here is not False and not charging(now):
             self.here, self.since = False, now
             print("The phone is out of range.", flush=True)
 
     def out(self) -> bool:
         """Whether the owner is known to be away. Not knowing counts as being here."""
         return self.here is False
+
+    def near(self, now: float | None = None) -> bool:
+        """Whether the owner is known to be here. Not knowing counts as being away, and so does having been out on the desk too long to have looked."""
+        now = time.time() if now is None else now
+        return self.here is True and now - self.looked < SURE_S
 
     def came_back(self, now: float | None = None) -> float:
         """How many seconds they were away, if they have just come back after a good while, or 0. Stays so until greeted() or for GREET_S."""
@@ -142,6 +154,13 @@ def kept_power() -> dict | None:
         return {"plugged": bool(kept["plugged"]), "at": float(kept["at"]), "charged": float(kept.get("charged", 0))}
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def charging(now: float | None = None) -> bool:
+    """Whether the phone is on its charger, by its own word. There it hasn't gone anywhere, though it drops out of range for minutes on end while its owner
+    sleeps (seen at 04:34 and 04:39), which looked like going out and coming home."""
+    was, now = kept_power(), time.time() if now is None else now
+    return bool(was and was["plugged"] and 0 <= now - was["at"] < CHARGING_S)
 
 
 def up(now: float | None = None) -> bool:

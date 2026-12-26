@@ -48,21 +48,22 @@ parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
 parser.add_argument("mode", choices=("outing", "stack", "day", "rescue", "corner", "looks"))
 parser.add_argument("--all", action="store_true", help="layouts 1 to 6 side by side, then a summary")
 parser.add_argument("--layout", type=int, default=1, choices=range(1, len(LAYOUTS) + 1))
-parser.add_argument("--seed", type=int, default=1, help="another number, other luck")
+parser.add_argument("--seed", type=int, default=1, help="another number, other luck. Runs side by side each need their own: it names their folder")
 parser.add_argument("--minutes", type=float, default=6)
 parser.add_argument("--moves", default='[{"do":"stack"},{"do":"home"}]', help="for stack: other moves to try")
 parser.add_argument("--say", nargs="+", action="extend", default=[], metavar="SECONDS=WORDS")
 parser.add_argument("--app", nargs="+", action="extend", default=[], metavar="SECONDS=MOVES", help='orders from the phone app, e.g. \'30=[{"do":"forward","cm":10}]\'')
 parser.add_argument("--lamp", default="0:on", help="for day: when the room is lit, in minutes")
+parser.add_argument("--phone", help="for day: when the owner's phone comes off its charger and goes on it, in minutes, e.g. 2:off. It has been on for 5 hours")
 parser.add_argument("--drain", type=float, default=0.0009, help="for day: volts every quarter second. The real one loses about 0.00004")
-parser.add_argument("--nose", type=float, default=19.0, metavar="MM", help="how much nearer his front he really turns with a block up. 0: he doesn't")
-parser.add_argument("--unaware", action="store_true", help="he doesn't know that, as before he learned it")
+parser.add_argument("--nose", type=float, default=16.0, metavar="MM", help="how much nearer his front he really turns with a block up. 0: he doesn't")
+parser.add_argument("--unaware", action="store_true", help="he doesn't know that, nor that he slides as he turns, as before he learned them")
 parser.add_argument("--slip-at", type=float, help="for day: his wheels slip badly after this many minutes")
 parser.add_argument("--slip", type=float, nargs=3, default=(25, -30, 12), metavar=("MM_OUT", "MM_RIGHT", "DEGREES"))
 parser.add_argument("--at", type=float, nargs=3, default=(36, -17, 80), metavar=("OUT", "RIGHT", "FACING"))
 parser.add_argument("--wrong", type=float, nargs=3, default=(3, -2, 6), metavar=("OUT", "RIGHT", "DEGREES"))
 parser.add_argument("--why", default="there isn't room to turn here", help="for rescue: what stopped him")
-parser.add_argument("--options", default="{}", help='JSON: {"slips": 1} lifts that slip, {"drop": 5} it falls off after 5 s, {"picked_up": 60}, {"move": [30, 0, 280, 40]}, "blocks": [[353, -57, 0.1, 2]]} (as in LAYOUTS), {{"blind": 1}')
+parser.add_argument("--options", default="{}", help='JSON: {"slips": 1} lifts that slip, {"drop": 5} it falls off after 5 s, {"picked_up": 60}, {"move": [30, 0, 280, 40]}, "blocks": [[353, -57, 0.1, 2]]} (as in LAYOUTS), {{"blind": 1}, {"unread": 0.5} misses that share of the symbols, {"shove": [40, 45, 0]} slips that far out and right after 40 s, {"slide": [2, -2.3]} mm he slides out and right for each radian he turns')
 parser.add_argument("--profile", action="store_true", help="where his time went")
 ASKED = parser.parse_args()
 OPT = json.loads(ASKED.options)
@@ -123,6 +124,7 @@ seed, err = ASKED.seed, 0.015
 rnd = random.Random(seed)
 random.seed(seed)
 DEPTH = 85
+SLIDE = OPT.get("slide") or [v * random.Random(ASKED.seed + 7).uniform(0.7, 1.3) for v in (2.0, -2.3)]  # mm out and right for each radian he turns on the spot, as the real one does
 SLIP = 0.6  # how much of a turn of his wheels moves him on the ramp
 cli = pycozmo.Client()
 w = [0.0, 0.0]
@@ -154,7 +156,8 @@ reflex = [True]
 # Everything he is told to do ends up here instead of on the Wi-Fi.
 
 def CL():
-    return 1 if -75 < T[0] < -5 and abs(T[1]) < 60 or T[0] + 45 + 25 * math.cos(T[2]) > k.FRONT_EDGE else 875
+    over = T[0] + 45 + 25 * math.cos(T[2]) > k.FRONT_EDGE or T[1] + 25 * math.sin(T[2]) > k.RIGHT_EDGE + OPT.get("more_right", 0)
+    return 1 if -75 < T[0] < -5 and abs(T[1]) < 60 or over else 875
 
 def send(p):
     if isinstance(p, pe.EnableStopOnCliff):
@@ -206,7 +209,7 @@ def loop():
         spin[1] += (w[1] - spin[1]) * 0.45
         l, r = [0.0 if abs(v) < 2 else v for v in spin]
         if T[0] < -DEPTH + 30 and l + r < 0:
-            good = abs(T[1] - 8) < 8 and abs(math.atan2(math.sin(T[2]), math.cos(T[2]))) < math.radians(6)
+            good = abs(T[1] - 1) < 8 and abs(math.atan2(math.sin(T[2]), math.cos(T[2]))) < math.radians(6)
             if not good:
                 l = r = 0
             elif T[0] <= -DEPTH + 4:
@@ -228,6 +231,9 @@ def loop():
                 T[0] += ASKED.nose * (math.cos(T[2]) - math.cos(T[2] + o * b))
                 T[1] += ASKED.nose * (math.sin(T[2]) - math.sin(T[2] + o * b))
             Q[2] += o * b
+            if Q is T and slip == 1.0 and l * r < 0:
+                T[0] += SLIDE[0] * abs(o * b)
+                T[1] += SLIDE[1] * abs(o * b)
             g = slip if Q is T else 1.0
             Q[0] += v * a * g * math.cos(Q[2])
             Q[1] += v * a * g * math.sin(Q[2])
@@ -273,7 +279,7 @@ threading.Thread(target=camloop, daemon=True).start()
 time.sleep(0.15)
 k.LEARNED = WORK / 'learned.json'
 if ASKED.unaware:
-    k.NOSE_HEAVY = 0.0
+    k.NOSE_HEAVY, k.SLIDE, k.PARK_AIM = 0.0, (0.0, 0.0), 9.0
 import os, queue
 from collections import deque
 import cozmo_alive as a, cozmo_listen as li
@@ -286,7 +292,16 @@ block_games.PRACTICE_LOG = WORK / 'practice.jsonl'
 # None of his real files: he learns from them, and the program running on the real one reads them.
 a.BATTERY_LOG, a.STATE_FILE, a.STOP_FILE, a.HOME_FILE = (WORK / name for name in ('battery.jsonl', 'alive_state.json', 'alive.stop', 'alive.home'))
 li.jarvis_day.TOLD, li.jarvis_tricks.TOLD = WORK / 'jarvis_day.json', WORK / 'tricks_told.json'
+if ASKED.phone:
+    li.jarvis_home.POWER = WORK / 'phone_power.json'
+    li.jarvis_home.POWER.write_text(json.dumps({"plugged": True, "at": time.time() - 5 * 3600}), encoding="utf-8")
+li.events = li.Coming(lambda: None)  # a made-up calendar, or his own look-up would start a real Claude
+li.events.read, li.events.next_look = time.time() + 7 * 24 * 3600, float("inf")
+li.events.events = [(time.time() + 4 * 3600, "Statistics lecture", "a")]
+li.events.recent = {"a": (time.time() + 4 * 3600, time.time() + 5 * 3600, "Statistics lecture")}
 li.alarms = li.jarvis_alarms.Alarms(None)
+li.when, li.repeats = li.When(None), li.Repeats(None)
+li.jarvis_nudge.OUTBOX = WORK / 'nudge.jsonl'
 li.timers, li.notes, li.loudness = li.extras.Timers(None), li.Notes(WORK / 'notes.json'), li.Volume(WORK / 'volume.json')
 li.study = li.Study(li.rest, None, WORK / 'study.jsonl')
 wake, wh = li.load_models()
@@ -480,6 +495,16 @@ def meddle():
         BL[OPT['move'][1]][:2] = OPT['move'][2:4]
         print('   (you moved a block)', flush=True)
 
+def shover():
+    if 'shove' in OPT:
+        time.sleep(OPT['shove'][0])
+        while docked[0] or BUSY() or T[0] < 60:  # out on the desk and not handling a block
+            time.sleep(0.2)
+        T[0] += OPT['shove'][1]
+        T[1] += OPT['shove'][2]
+        print(f"   SLIPPED {OPT['shove'][1:]} WITHOUT KNOWING", flush=True)
+threading.Thread(target=shover, daemon=True).start()
+
 def dropper():
     while True:
         time.sleep(0.2)
@@ -545,11 +570,29 @@ def blockloop():
                         if o[3] == TOPN[0] and math.dist(o[:2], b[:2]) < 40:
                             o[0] += dd * math.cos(T[2])
                             o[1] += dd * math.sin(T[2])
+                PU['side'] = time.time()
+            elif k.body_gap(*T, b[:2]) < 21 and lift[0] > 0:  # with his side or tail. Only told, never moved
+                if time.time() - PU.get('side', 0) > 3:
+                    print(f'   KNOCKED block {b[3]} with his side or tail', flush=True)
+                PU['side'] = time.time()
             bgap[0] = min(bgap[0], k.FRONT_EDGE - 45 - b[0] - 22, k.RIGHT_EDGE - b[1] - 22)
 threading.Thread(target=blockloop, daemon=True).start()
 import block_play as bp
 
 # What he makes of the blocks. The real picture reading isn't tried here, only how he acts on it.
+
+def fs(*_a):
+    """Blocks by their shape alone: nearer, further to the side and at any angle, but never which one it is."""
+    out = []
+    for b in BL:
+        if b is held[0] or (stacked[0] and b[3] == TOPN[0]):
+            continue
+        f, rt = rel(b)
+        f -= 40.5
+        if 45 < f < 300 and abs(rt / f) < 0.62 and brnd.random() > 0.08:
+            out.append((f * (1 + brnd.gauss(0, 0.03)), rt + brnd.gauss(0, 4), 0.99))
+    return out
+bp.block_shape.find_shapes = fs
 
 def look_now(self, count=5, head=0.0):
     self.desk.aim_head(head)
@@ -568,7 +611,7 @@ def look_now(self, count=5, head=0.0):
         f, rt = rel((fx, fy))
         f -= 18
         nearest = 57 if head < -0.1 else 67  # he read one 70 mm off in 5 pictures of 5 with his head level (a21), and he looks down for a nearer one
-        if not nearest + 14 * abs(math.sin(w_ - T[2])) < f < 430 or abs(rt / f) > 0.5 or brnd.random() < 0.05:
+        if not nearest + 14 * abs(math.sin(w_ - T[2])) < f < 430 or abs(rt / f) > 0.5 or brnd.random() < 0.05 or brnd.random() < OPT.get('unread', 0):
             continue
         yw = w_ - T[2]
         f = f * (1 + brnd.gauss(0, 0.015)) + 18
@@ -577,6 +620,7 @@ def look_now(self, count=5, head=0.0):
         x, y, h = self.desk.where()
         self.way_up[b[3]] = b[4] if len(b) > 4 else 0
         out.append(bp.Block(x + f * math.cos(h) + rt * math.sin(h), y + f * math.sin(h) - rt * math.cos(h), h + yw, b[3]))
+    self.shapes = self.agreed([[s[:2] for s in fs()] for _ in range(count)]) if abs(head) < 0.01 else []
     near = lambda b: 18 + math.dist(b[:2], self.desk.where()[:2]) - 54 < 240 and abs(math.remainder(b.way - self.desk.where()[2], math.tau)) < 0.5
     self.perched = {}
     if OPT.get('blind_top') and not DIP[0] and not TOLD[0]:  # he misses the top one, as, until he has felt it
@@ -742,6 +786,7 @@ def rescue():
     T[:] = [out * 10 - 45, right * 10, math.radians(facing)]
     a.orders.stuck = (ASKED.why, tuple(v + w_ for v, w_ in zip(ASKED.at, ASKED.wrong)), None)
     a.outing = lambda brain, args, feed: a.roam(cli, brain, feed, 5, False, args.at, args.holding, args.sure, (), args.unsure, True)
+    a.Character.nudge = OPT.get("nudge", 0.0)  # as with --nudge
     return a.rescue(brain, argparse.Namespace(at=None, holding=None, sure=False, may_fall=()), None)
 
 
@@ -783,6 +828,14 @@ def day():
             time.sleep(0.25)
             VB[0] = min(4.68, VB[0] + 0.0125) if docked[0] else max(3.3, VB[0] - ASKED.drain)
 
+    def phone() -> None:
+        for part in ASKED.phone.split(","):
+            when, state = part.split(":")
+            while minute() < float(when):
+                time.sleep(0.2)
+            li.jarvis_home.power(state == "on")
+            print(f"   [{minute():.1f} min] THE PHONE {'IS ON' if state == 'on' else 'CAME OFF'} ITS CHARGER", flush=True)
+
     def slip() -> None:
         while minute() < ASKED.slip_at or docked[0]:
             time.sleep(0.2)
@@ -815,7 +868,7 @@ def day():
     a.on_charger = k.on_charger = lambda c: docked[0]
     a.talking_lock = lambda wait=0: contextlib.nullcontext()
     VB[0], a.orders.where = 4.55, "home"
-    for job in (power, end, *((slip,) if ASKED.slip_at else ())):
+    for job in (power, end, *((slip,) if ASKED.slip_at else ()), *((phone,) if ASKED.phone else ())):
         threading.Thread(target=job, daemon=True).start()
     args = argparse.Namespace(minutes=20, quiet=False, at=None, holding=None, sure=False, may_fall=(3,), all_day=True, stay_in=False)
     outings = parked = 0

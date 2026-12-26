@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 import jarvis_extras as extras
 from jarvis_rest import tidy
-from owner import CITY, LATITUDE, LONGITUDE
+from owner import CITY, COLLEGE, LATITUDE, LONGITUDE
 
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -21,9 +21,17 @@ FEASTS = {"christmas": (25, 12), "christmas day": (25, 12), "christmas eve": (24
           "new year's eve": (31, 12), "halloween": (31, 10), "saint patrick's day": (17, 3), "st patrick's day": (17, 3), "paddy's day": (17, 3), "valentine's day": (14, 2)}
 TIME = r"(what|what's|what is)( the)? time( is it)?( now)?|(have you|do you have|got|have you got|do you know) the time|time|the time( please)?"
 DATE = r"(what's|what is|what)( the)? (date|day)( is it| is today)?( today)?|what's today( date|'s da(te|y))?"
-BATTERY = r"(how's|how is|what's|what is|how much|how full is) (your |the )?battery( level| life)?( doing| like| at| looking| (do|have) you( got| have)?( left)?)?|are you (charged|charging|full|fully charged)|do you need (to charge|charging)|how charged are you"
+BATTERY = r"(how's|how is|what's|what is|how much|how full is) (your |the |my )?battery( level| life)?( doing| like| at| looking| (do|have) you( got| have)?( left)?)?|are you (charged|charging|full|fully charged)|do you need (to charge|charging)|how charged are you"
 WEATHER = (rf"(how's|how is|what's|what is|what) (the )?weather( like| looking| going to be( like)?| gonna be( like)?| for)?( today| now| outside| in {CITY.lower()})*|(is it|will it|is it going to|is it gonna)( be)? (raining|rain|cold|windy|warm|sunny|dry)( outside| today| now)*|(do|will|should) i (need|bring|take|wear) (a |an |my )?(coat|jacket|umbrella|raincoat)( today)?"
            rf"|(what's|what is) the (temperature|temp)( like)?( outside| today| now| in {CITY.lower()})*|how (hot|cold|warm|windy) is it( outside| today| now| out)*")
+DAY = rf"(?P<day>tomorrow|(?:on |this )?(?:{'|'.join(WEEKDAYS)})|(?:(?:this|at the|over the|for the|on the|the) )?weekend|this (?:morning|afternoon|evening)|tonight|later(?: today| on)?|tomorrow (?:morning|afternoon|evening|night))"
+SKIES = (rf"(?:(?:how's|how is|what's|what is|what will) (?:the )?(?:weather|forecast)(?: going to be| gonna be| looking| be| like)*(?: for| in {CITY.lower()})?"
+         r"|(?P<rain>(?:will it|is it (?:going to|gonna)|is there)(?: be)? (?:rain|raining|wet|any rain)|(?:do|will|should) i (?:need|bring|take) (?:a |an |my )?(?:umbrella|raincoat))"
+         r"|(?:do|will|should) i (?:need|bring|take|wear) (?:a |an |my )?(?:coat|jacket)"
+         rf"|(?:will it|is it (?:going to|gonna))(?: be)? (?:cold|warm|sunny|hot|windy|nice|dry)|how (?:cold|warm|hot|windy) (?:will it be|is it (?:going to|gonna) be)) {DAY}(?: in {CITY.lower()})?")
+RAIN_ENDS = r"when(?: will| does| is|'s) (?:it|the rain)(?: going to| gonna)? (?:stop|stops|end|clear up)(?: raining)?|how long (?:will|is) (?:it|the rain)(?: going to| gonna)? (?:rain|last|keep raining)(?: for)?"
+RAIN_STARTS = r"when(?: will| does| is|'s) (?:it|the rain)(?: going to| gonna)? (?:start(?: raining)?|rain|next rain|come|start again)"
+WET = 40  # percent, from which he says rain is likely
 ROOT = r"(what's|what is) (the )?(?:(?P<root>square root|cube root) of (?P<a>.+)|(?P<b>.+) (?P<power>squared|cubed))"
 UNTIL = r"how (many (?P<unit>days|weeks)|long|many days is it|many weeks is it|long is it)( are there| left| is there)? (until|till|til|to|before) (?P<what>.+)"
 COIN = r"(flip|toss) (a|me a|the) coin|heads or tails"
@@ -39,9 +47,12 @@ SPLIT = (r"(split|divide|share) (?P<a>.+?) ?(?P<coin>euros?|pounds?|dollars?|qui
 WATCH = (r"(start|begin|restart|reset)( a| the| my)? stop ?watch", r"(stop|end|finish)( the| my)? stop ?watch",
          r"(how's|how is|check|what's on|what is on|how long is on|how much is on|read)( the| my)? stop ?watch|how long( has it been| is it)( now| so far)?|what's the stop ?watch (at|on|say)|what does the stop ?watch say")
 HELP = r"what (else )?can you do( for me)?|what (else )?can (i|you) (ask|help)( you| me)?( with| for| about| to do)?|what are you (able to do|good for|good at)|(what do you do|how can you help( me)?)|help|what can i say( to you)?"
+MY_COLLEGE = (r"(do you know )?(what|which) (college|uni|university) ((do|did) i (go to|attend|study (at|in))|(am|was) i (at|in|going to|attending)|i (go to|went to|attend|attended|(am|was) (at|in)|study at))|(what's|what is) my (college|uni|university)( called)?"
+              r"|(do you know )?where (do|did) i (go to (college|uni|university)|study)")
 BILL = (r"(?:(?:can|could|would) you )?(?:please )?(?:split|divide|share) (?:(?:a|the|this) )?(?:bill (?:of|for) )?(?P<a>[\w. -]+?) ?(?P<coin>euros?|pounds?|dollars?|quid)? "
         r"(?:between|among|by) (?P<b>\w+)(?: people| of us| ways| friends)?(?: (?:with|plus|and|including) (?:an? )?(?P<tip>[\w.]+) ?% (?:tip|service)(?: charge)?)?(?: please)?")
 CAN_DO = ("I can check your mail, messages, calendar and Blackboard, and send or book things once you say yes. I set alarms and timers, keep your lists, and look things up on the web. "
+          "I can remind you at a time, every day, or when you get home, go out, get up or go to bed. Tell me you're heading out, or ask me to find your phone. "
           "Say help me focus, stay quiet, or good night. Out on the desk, I can stack my blocks, tidy one away, or look at something for you.")
 # what one of each is worth, in the first unit of its row
 UNITS = ({"millimetre": 1, "centimetre": 10, "metre": 1000, "kilometre": 1e6, "inch": 25.4, "foot": 304.8, "yard": 914.4, "mile": 1609344, "nautical mile": 1852000},
@@ -173,6 +184,73 @@ def split_bill(heard: str) -> str | None:
 watch = [None, None]  # the stopwatch: when it was started, and how long it ran once stopped
 
 
+def hours_ahead(now: datetime) -> list[dict]:
+    """The forecast hour by hour, from the hour it is now."""
+    h = extras.forecast()["hourly"]
+    rows = [{"at": datetime.fromisoformat(t), "rain": float(h["precipitation_probability"][i]), "code": int(h["weather_code"][i]), "warm": float(h["temperature_2m"][i]),
+             "wind": float(h["wind_speed_10m"][i]), "gust": float(h["wind_gusts_10m"][i])} for i, t in enumerate(h["time"])]
+    return [r for r in rows if r["at"] > now - timedelta(hours=1)]
+
+
+def skies(text: str, now: datetime) -> str | None:
+    """The weather for a day or part of one, from the same forecast as today's. None past the seven days it covers."""
+    m, stops, starts = (re.fullmatch(way, text) for way in (SKIES, RAIN_ENDS, RAIN_STARTS))
+    if not (m or stops or starts):
+        return None
+    try:
+        rows = hours_ahead(now)
+        if stops:
+            if rows[0]["rain"] < WET:
+                return "The forecast doesn't have it raining now."
+            dry = next((r for r, after in zip(rows, rows[1:]) if r["rain"] < WET and after["rain"] < WET), None)
+            return f"By about {clock(dry['at'], now)}, going by the forecast." if dry else None
+        if starts:
+            wet = next((r for r in rows if r["rain"] >= WET), None)
+            return "It may be raining already, going by the forecast." if wet is rows[0] else f"Around {clock(wet['at'], now)}, going by the forecast." if wet else "None likely in the next few days."
+        day = re.sub(r"^(on|this|at the|over the|for the|on the|the) (?!morning|afternoon|evening)", "", m["day"])
+        part = next((p for p in ("morning", "afternoon", "evening", "night", "later") if p in day), None)
+        if part:
+            first, last = {"morning": (6, 12), "afternoon": (12, 18), "evening": (17, 23), "night": (18, 24), "later": (now.hour + 1, 24)}[part]
+            date_ = now.date() + timedelta(days="tomorrow" in day)
+            some = [r for r in rows if r["at"].date() == date_ and first <= r["at"].hour < last]
+            if not some:
+                return None
+            low, high, rain = min(r["warm"] for r in some), max(r["warm"] for r in some), max(r["rain"] for r in some)
+            code = max(some, key=lambda r: r["rain"])["code"]
+            said = f"{extras.SKY.get(code, 'mixed')}, {degrees(low, high)}, {chance(rain, code)}. Wind up to {max(r['wind'] for r in some):.0f} knots, gusting {max(r['gust'] for r in some):.0f}."
+            return (likely(rain, code) if m["rain"] else "") + said[0].upper() + said[1:]
+        d = extras.forecast()["daily"]
+        dates = [date.fromisoformat(t) for t in d["time"]]
+        want = [t for t in dates if t.weekday() >= 5 and t >= now.date()][:2 if now.weekday() != 6 else 1] if "weekend" in day else [now.date() + timedelta(days=1)] if day == "tomorrow" \
+            else [t for t in dates if t > now.date() and t.weekday() == WEEKDAYS.index(day)][:1]
+        said, most = [], (0.0, 0)
+        for t in want:
+            i = dates.index(t)
+            rain, code = float(d["precipitation_probability_max"][i]), int(d["weather_code"][i])
+            most = max(most, (rain, code))
+            said.append(f"{t:%A}: {extras.SKY.get(code, 'mixed')}, {degrees(float(d['temperature_2m_min'][i]), float(d['temperature_2m_max'][i]))}, {chance(rain, code)}, "
+                        f"wind up to {float(d['wind_speed_10m_max'][i]):.0f} knots, gusting {float(d['wind_gusts_10m_max'][i]):.0f}.")
+        return (likely(*most) if m["rain"] else "") + " ".join(said) if said else None
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return "I can't reach the forecast."
+
+
+def degrees(low: float, high: float) -> str:
+    return f"{low:.0f} degrees" if round(low) == round(high) else f"{low:.0f} to {high:.0f} degrees"
+
+
+def chance(rain: float, code: int = 0) -> str:
+    return "no rain expected" if rain < 15 and code < 51 else f"a {rain:.0f} percent chance of rain"
+
+
+def likely(rain: float, code: int = 0) -> str:
+    return "Most likely. " if rain >= 70 else "It might. " if rain >= WET else "A small chance. " if rain >= 15 or code >= 51 else "Not by the forecast. "
+
+
+def clock(when: datetime, now: datetime) -> str:
+    return f"{when.hour % 12 or 12} {'a.m.' if when.hour < 12 else 'p.m.'}{'' if when.date() == now.date() else ' tomorrow' if (when.date() - now.date()).days == 1 else f' on {when:%A}'}"
+
+
 def lasted(seconds: float) -> str:
     seconds = round(seconds)
     parts = [(seconds // 3600, "hour"), (seconds // 60 % 60, "minute"), (seconds % 60, "second")]
@@ -215,8 +293,12 @@ def hear(heard: str, battery: str = "", now: datetime | None = None) -> str | No
         return battery.replace("You are on your", "I'm on my").replace("Your battery is", "My battery is")
     if re.fullmatch(WEATHER, text):
         return extras.today() or None
+    if sky := skies(text, now):
+        return sky
     if re.fullmatch(HELP, text):
         return CAN_DO
+    if COLLEGE and re.fullmatch(MY_COLLEGE, text):
+        return f"{COLLEGE}."
     if m := re.fullmatch(SUN, text):
         tomorrow = "tomorrow" in text
         rise, fall = sun_times(now.date() + timedelta(days=tomorrow))
@@ -274,13 +356,20 @@ def hear(heard: str, battery: str = "", now: datetime | None = None) -> str | No
     plain = re.sub(r"(?<=\d)\s*([-+x*/])\s*(?=\d)", r" \1 ", plain).replace("%", " % ")
     plain = re.sub(r" (equals?|is)$", "", " ".join(plain.split()))
     asked, bare = re.search(ASKS, plain), re.sub(ASKS, "", plain)
+    if m := re.fullmatch(r"(?:an? |one )?(half|third|quarter|fifth|tenth) of (.+)|(two thirds|three quarters) of (.+)", bare):  # "a third of 90"
+        share = {"half": 1 / 2, "third": 1 / 3, "quarter": 1 / 4, "fifth": 1 / 5, "tenth": 1 / 10, "two thirds": 2 / 3, "three quarters": 3 / 4}[m[1] or m[3]]
+        whole = number(m[2] or m[4])
+        return None if whole is None else f"{neat(round(whole * share, 6))}."
+    if m := re.fullmatch(r"(.+?) ?(?:percent|per cent|%) (?:off|discount (?:on|off)|less than) (.+)", bare):  # "what's 20 percent off 60"
+        off, price = number(m[1].strip()), number(re.sub(r"[€£$]| euros?$| pounds?$| quid$", "", m[2]))
+        return None if off is None or price is None or not 0 <= off <= 100 else f"{neat(round(price * (100 - off) / 100, 2))}."
     for kind, signs in enumerate(SIGNS):
         for m in re.finditer(rf"(?<= )({signs})(?= )", bare):
             a, b = number(bare[:m.start()]), number(bare[m.end():])
             if a is None or b is None or kind == 5 and not asked:
                 continue
             if kind == 4 and b == 0:
-                return "You can't divide by zero. Nice try."
+                return "You can't divide by zero."
             return neat((a * b / 100, a + b, a - b, a * b, a / b if b else 0, a + b)[kind]) + "."
     return None
 
@@ -293,6 +382,6 @@ if __name__ == "__main__":
                    "What time is it?", "what's the time", "What day is it today?", "what's the date?", "how's your battery", "How's the weather?", "do I need a coat today", "Will it rain today?",
                    "what's the weather in Leeds", "what's the weather tomorrow", "flip a coin", "roll two dice", "pick a number between one and ten", "How many days until Christmas?", "how long until the 14th of March",
                    "how many days till Friday", "how long until my exam", "What's 17 times 23?", "what's 15% of 80", "what is fifteen percent of eighty", "144 divided by 12", "what's 2.5 x 4", "a hundred and five plus three hundred",
-                   "what is two thousand minus fifty", "seven over zero", "what's rock and roll", "what's black and white", "what time is my lecture", "what's the date of the regatta", "what's one plus one, jarvis?",
+                   "what is two thousand minus fifty", "seven over zero", "what's rock and roll", "what's black and white", "what time is my lecture", "what's the date of the party", "what's one plus one, jarvis?",
                    "how are you", "what's 5 and 6", "how much battery do you have left", "are you charging", "who is over fifty", "what's 1,200 and 35", "what is minus four times three", "ten percent of a hundred and fifty", "how much is 3 plus 4 plus 5", "what's on today", "is it cold in Norway", "5-3"):
         print(f"{phrase!r:46} {hear(phrase, 'You are on your charger, and full.')}")

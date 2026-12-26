@@ -14,6 +14,7 @@ import cozmo_listen as listen
 import jarvis_day
 import jarvis_home
 from jarvis_calendar import Coming
+from jarvis_when import aloud
 
 SPOT = 325.0, 20.0  # near the front edge, his nose about 6 cm from it by the map, which can be a few cm out
 ALONG = 325, 310, 295  # how far out he may stand. Rather a little further along the edge than short of it
@@ -43,7 +44,7 @@ class Message:
     """The words, looked up while he drives there, so nobody waits."""
 
     def __init__(self):
-        self.text = ""
+        self.text, self.remind = "", []
         self.thread = threading.Thread(target=self.look, daemon=True)
         self.thread.start()
 
@@ -53,7 +54,9 @@ class Message:
             if listen.events is None:
                 listen.events = Coming(listen.find_claude)
             listen.events.fresh(wait=20)
-            self.text = f"{hello} {jarvis_day.day(listen.events, listen.notes)}"
+            listen.when.arm("up")
+            self.remind = listen.when.due("up")
+            self.text = f"{hello} {jarvis_day.day(listen.events, listen.notes, reminders=' '.join(s for s in (aloud(self.remind), listen.alarms.still()) if s))}"
         except Exception as e:
             print(f"(morning: {type(e).__name__} {e})", flush=True)
             self.text = hello
@@ -63,13 +66,15 @@ class Message:
         return self.text or "Good morning."
 
 
-def done() -> None:
+def done(message: Message) -> None:
+    listen.when.said(message.remind)
     if time.localtime().tm_hour >= jarvis_home.EARLY:  # a try-out late at night isn't that day's message
         jarvis_day.told()
 
 
 def from_charger(cli, ears) -> None:
-    text = Message().words()
+    message = Message()
+    text = message.words()
     cli.set_head_angle(math.radians(34), max_speed=3.0)
     try:
         listen.say(cli, ears, text)
@@ -78,7 +83,7 @@ def from_charger(cli, ears) -> None:
         raise
     finally:
         cli.set_head_angle(0.0, max_speed=3.0)
-    done()
+    done(message)
 
 
 class Morning:
@@ -99,5 +104,5 @@ class Morning:
         self.head(34, 0.4)
         with self.watching():  # if he finds their face over there, he turns to it
             listen.say(self.cli, self.ears, message.words())
-        done()
+        done(message)
         self.settle()

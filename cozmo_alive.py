@@ -37,20 +37,22 @@ import wave
 from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
+from zlib import crc32
 
-import numpy as np
 import pycozmo
-from PIL import Image
-from pycozmo import expressions, lights
+from pycozmo import lights
 
 import cozmo_desk
 import cozmo_listen as listen
+import cozmo_log
 import cozmo_profile
 from block_games import BlockGames
 from block_play import CARRY, CROWDED
 from cozmo_desk import (CHECK_EVERY, FENCE, FRONT_EDGE, HALF_WIDTH, LOGO_BEHIND, MONITOR_LEFT, MONITOR_OUT, MOUSE_PAD_LEFT, NOSE,
-                        OPEN_WALLS, REAR, RIGHT_EDGE, SEAT, Desk, body_gap, can_go, fits, is_parked,
-                        RAMP_TILT, on_charger, plan_turn, view_of)
+                        OPEN_WALLS, REAR, RIGHT_EDGE, SEAT, Desk, after_turn, can_go, fits, is_parked,
+                        RAMP_TILT, on_charger, plan_turn, reach_gap, view_of)
+from cozmo_edges import Edges
+from cozmo_faces import Eyes
 from cozmo_explore import MAX_TILT, SPEED, Called, StopRun
 from cozmo_face import FaceFinder, Follower
 from cozmo_light import Light
@@ -67,6 +69,7 @@ from owner import NAME
 from cozmo_test import on_cozmo_network
 import jarvis_link
 from jarvis_link import link
+from jarvis_when import SAID
 from jarvis_orders import Interpreter, check as orders_check
 from jarvis_rest import EARLIEST
 
@@ -119,7 +122,7 @@ def find_order(heard: str) -> str | None:
 
 
 BESIDE_MM = 38  # from him to the middle of a block, whose corners are 31 from it. Told to turn or back up, he comes no nearer than this
-DRIVING = {"morning", "go", "come_here", "forward", "back", "turn", "face_me", "find_block", "find_blocks", "push_block", "pick_up", "put_down",
+DRIVING = {"morning", "feel_right", "see_corners", "feel_drift", "go", "come_here", "forward", "back", "turn", "face_me", "find_block", "find_blocks", "push_block", "pick_up", "put_down",
            "stack", "unstack", "roll_block", "bring_in", "play"}
 WISHES = {"stay": "stay", "keep_looking": "look", "home": "home"}
 
@@ -251,7 +254,7 @@ class Attention:
         self.thread.join(1)
 
 
-class Character(Moods, Morning, BlockGames):
+class Character(Moods, Morning, Edges, BlockGames):
     """His face, noises, remarks and little movements. Everything here happens with his wheels still, apart from wiggle."""
 
     hooked = False  # --hooked
@@ -271,6 +274,7 @@ class Character(Moods, Morning, BlockGames):
         self.talking = self.answered = False  # answered: he has just heard an order, so he needn't ask what's wanted
         self.attention = Attention(self)
         self.screen = Screen(cli, lambda: listen.on_show(out=True), lambda: self.face("Neutral"))
+        self.eyes = cli.eyes = Eyes(cli, self.screen)
         self.sounds = tempfile.TemporaryDirectory()
         for name, notes in SOUNDS.items():
             self.write_sound(Path(self.sounds.name) / f"{name}.wav", notes)
@@ -299,8 +303,7 @@ class Character(Moods, Morning, BlockGames):
     def face(self, name: str) -> None:
         if name == "Neutral" and self.screen.busy():  # back to the countdown
             return self.screen.free()
-        picture = np.array(getattr(expressions, name)().render())[::2]  # his screen shows every other row
-        self.cli.display_image(Image.fromarray(picture))
+        self.eyes.show(name)
 
     def noise(self, name: str) -> None:
         if listen.silent():
@@ -330,7 +333,7 @@ class Character(Moods, Morning, BlockGames):
             return False
         if not self.attention.heard and self.ears.wake_waiting(listen.WAKE_THRESHOLD):
             self.attention.heard = True
-        return self.attention.heard or HOME_FILE.exists() or listen.timers.ready() or link.waiting()
+        return self.attention.heard or HOME_FILE.exists() or listen.timers.ready() or link.waiting() or bool(link.words)
 
     def do(self, action, *args):
         """Do something, stopping to talk whenever he's called, then have another go at it."""
@@ -343,7 +346,7 @@ class Character(Moods, Morning, BlockGames):
             except listen.Interrupted:  # cut off mid-remark, so don't say it again
                 self.talk()
                 again = False
-            if orders.wish == "home" and not self.going_home:
+            if not self.going_home and (orders.wish == "home" or self.alone and not orders.plan and listen.in_bed()):  # asked to wake them, he went on to a block first, 20 s of motors (pretend run)
                 raise GoHome
             if not again:
                 return None
@@ -425,13 +428,15 @@ class Character(Moods, Morning, BlockGames):
             return ""
         if self.alone and dark and time.monotonic() - dark > DARK_S and time.time() - listen.spoken_to > 300:
             return "dark"
+        if self.alone and listen.in_bed():
+            return "dark"  # they asked to be woken, so they are going to sleep: home, without a word
         return "tired" if 0 < self.cli.battery_voltage < GO_HOME_BELOW - SAG_V else ""
 
     def breather(self) -> None:
         if self.must_go():
             raise GoHome
         if text := listen.due_now():  # an alarm can't wait until he's done with a block
-            self.desk.say(text)
+            self.announce(text)
             was, self.cli.following = getattr(self.cli, "following", False), True  # leave his head alone
             talking, self.talking = self.talking, True
             self.cli.enable_camera(False)  # the Wi-Fi is needed for his voice
@@ -456,7 +461,7 @@ class Character(Moods, Morning, BlockGames):
 
     def talk(self) -> None:
         """Answer, looking at the owner, and do what he's told. Then stay or keep looking until told otherwise."""
-        if listen.timers.ready() and not self.attention.heard and not HOME_FILE.exists() and not link.waiting():  # nobody called: a timer has gone off
+        if (listen.timers.ready() or link.words) and not self.attention.heard and not HOME_FILE.exists() and not link.waiting():  # nobody called: a timer has gone off, or there's an answer to say
             try:
                 return self.tell_due()
             except listen.Interrupted:
@@ -533,7 +538,7 @@ class Character(Moods, Morning, BlockGames):
             if self.attention.heard or self.ears.wake_waiting(listen.WAKE_THRESHOLD):
                 self.attention.heard, orders.wish = False, None
                 return True
-            if listen.timers.ready():
+            if listen.timers.ready() or link.words:
                 self.tell_due()
                 self.cli.enable_camera()
             if 0 < self.cli.battery_voltage < GO_HOME_BELOW or time.monotonic() - start > STAY_MINUTES * 60:
@@ -681,6 +686,7 @@ class Character(Moods, Morning, BlockGames):
             desk.lost = False
             keep = (self.holding, *(self.stacked or ()))
             self.known = {n: k for n, k in self.known.items() if n in keep}
+            self.marks, self.strangers = {}, []
             self.share()
             desk.say("  he was lost, so he's forgetting where the blocks were and will look again")
 
@@ -734,13 +740,14 @@ class Character(Moods, Morning, BlockGames):
     def beside(self, x: float, y: float, heading: float) -> float:
         """How near he'd be to the nearest block he knows of, standing there. Backing up a little at a time he got right beside one, and then swept it along as he
         turned (a pretend run). Near the edge that could push it off."""
-        blocks = [b.middle() for n, (b, _) in list(self.known.items()) if n != self.holding] + ([self.maybe_loose] if self.maybe_loose else [])
-        return min((body_gap(x, y, heading, b) for b in blocks), default=math.inf)
+        blocks = [b.middle() for n, (b, _) in list(self.known.items()) if n != self.holding] + ([self.maybe_loose] if self.maybe_loose else []) + self.strangers
+        return min((reach_gap(x, y, heading, b) for b in blocks), default=math.inf)
 
     def turn_clears(self, x: float, y: float, start: float, degrees: float) -> bool:
         steps = max(1, int(abs(degrees) / 5))
         least = min(BESIDE_MM, self.beside(x, y, start) - 1)  # already closer than that, he may turn as long as he gets no closer
-        return all(self.beside(x, y, start + math.radians(degrees * i / steps)) >= least for i in range(1, steps + 1))
+        ways = [start + math.radians(degrees * i / steps) for i in range(1, steps + 1)]
+        return all(self.beside(*after_turn(x, y, start, way), way) >= least for way in ways)  # with a block up, his tail swings wide
 
     def do_back(self, cm: float) -> None:
         x, y, heading = self.desk.where()
@@ -955,8 +962,9 @@ class Character(Moods, Morning, BlockGames):
             return
         self.next_lane = now + 180
         self.desk.say(f"  block {near[0]} is in front of his charger, so he's moving it out of there")
-        if self.do_pick_up(near[0]):
-            self.put_aside()
+        with self.unasked():
+            if self.do_pick_up(near[0]):
+                self.put_aside()
 
     def clear_the_way(self) -> None:
         """Ask for a block to be moved if one is in front of the charger, where he'd reverse into it."""
@@ -976,9 +984,11 @@ class Character(Moods, Morning, BlockGames):
                 break
             number = max(near)[1]
             self.desk.say(f"  block {number} is in his way home, so he's moving it")
-            if self.do_pick_up(number):
-                self.put_aside()
-            elif number in self.known:
+            with self.unasked():
+                lifted = self.do_pick_up(number)
+                if lifted:
+                    self.put_aside()
+            if not lifted and number in self.known:
                 self.forget(number)  # look afresh, in case it was never there or is another one
                 self.look()
         for _ in range(3):
@@ -1029,11 +1039,16 @@ class Character(Moods, Morning, BlockGames):
             self.fidget(("look_about", "stretch", "wiggle", "yawn"))
             self.settle()
 
+    def announce(self, text: str) -> None:
+        """Print what he is about to say by himself. Not an answer from the app, which can hold what's in the owner's emails: this goes in his log."""
+        if text != listen.jarvis_talk.told:
+            self.desk.say(text)
+
     def tell_due(self) -> None:
         """Say a timer or reminder that has gone off."""
         text = listen.due_now()
         if text:
-            self.desk.say(text)
+            self.announce(text)
             with self.watching():
                 listen.say(self.cli, self.ears, text)
                 asked = listen.asks(text, self.brain[3])
@@ -1139,12 +1154,15 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
                     me.settle()
                 if me.nudge:  # --nudge: he backed on to something, so off it, then find out where the blocks are before going anywhere
                     me.stacked = None
-                    print("  nudge:", desk.driver.travel("forward", me.nudge, lambda: bool(desk.where()), speed=20.0), flush=True)
+                    desk.driver.max_tilt = RAMP_TILT  # his resting tilt was measured up on whatever it is, so coming down off it looks like tipping
+                    print("  nudge:", desk.driver.travel("forward" if me.nudge > 0 else "back", abs(me.nudge), lambda: bool(desk.where()), speed=20.0), flush=True)
                     time.sleep(1.0)
-                    print(f"  he tips {math.degrees(cli.pose_pitch.radians - desk.driver.rest_pitch):+.1f} degrees from how he was", flush=True)
-                    desk.driver.rest_pitch = cli.pose_pitch.radians
+                    print(f"  he tips {math.degrees(cli.pose_pitch.radians - desk.driver.rest_pitch):+.1f} degrees from how he was, to {math.degrees(cli.pose_pitch.radians):+.1f}", flush=True)
+                    if abs(cli.pose_pitch.radians) > LEVEL:
+                        raise StopRun("he still isn't standing level")
+                    desk.driver.rest_pitch, desk.driver.max_tilt = cli.pose_pitch.radians, MAX_TILT
                     me.look()
-                    for way in (-130, -170, 150, 110):
+                    for way in (-130, -170, 150, 110) if me.nudge > 0 else ():
                         me.do(desk.face, math.radians(way))
                         me.look()
                     me.share()
@@ -1185,7 +1203,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
                 me.do(me.take_stock)
             me.do(me.obey)
         except GoHome:
-            why = "told"
+            why = "told" if orders.wish == "home" else me.must_go() or "told"
             if desk.parked:  # changed your mind before he had moved
                 return True
         end, low, bumps = time.monotonic() + minutes * 60, 0, 0
@@ -1247,6 +1265,8 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
         link.back(how_in)
         night.close()
         me.attention.close()
+        cli.eyes = None
+        me.eyes.close()
         me.screen.close()
         cli.enable_camera(False)
         cli.clear_screen()
@@ -1333,6 +1353,7 @@ def notice_charger(cli) -> None:
     cli.add_handler(pycozmo.event.EvtRobotStateUpdated, check)
 
 
+LEVEL = math.radians(7)  # --nudge: tilted more than this afterwards, he isn't off it
 DARK_S = 40  # with --all-day, the room dark for this long sends him home
 FULL_V, FULL_S = 4.6, 25 * 60  # charged: this voltage on his charger and LEAST_S on it, or this long
 LEAST_S = 15 * 60  # he read 4.6 V after 3 and 8 minutes and was 75% full at most
@@ -1355,6 +1376,48 @@ def how_in() -> dict:
     return {**{k: v for k, v in link.last.items() if k not in ("doing", "volts")}, "where": orders.where, **people()}
 
 
+def from_app(text: str) -> str | None:
+    """What was typed in the app, if it's about his own alarms, timers, focus sessions, quiet time or reminders: the same fixed rules as when it's said aloud."""
+    text = listen.jarvis_several.without_manners(text)
+    told = listen.study.hear(text) or listen.rest.hear(text)
+    if told:
+        if told[0] == "rest" and orders.where == "out":
+            HOME_FILE.touch()  # as if he'd been told to go home
+        return listen.good_night(told[1])
+    return listen.jarvis_several.hear(text, listen.one_of) or listen.repeats.hear(text) or listen.alarms.before(text, listen.events, listen.timers) or listen.when.hear(text, listen.on_phone()) or listen.when.listed(text, listen.timers.waiting, listen.repeats.reminders()) or listen.alarms.hear(text) or listen.timers.hear(text)
+
+
+def kept_for_app() -> dict:
+    """What he has been asked to do later, for the app."""
+    study, rest = listen.study, listen.rest
+    return {"timers": [{"at": at, "what": what} for at, what in list(listen.timers.waiting)], "alarms": list(listen.alarms.waiting),
+            "when": [{"at": i["at"], "words": f"{i['link']} {i['what']}", "kind": i["kind"], "said": SAID[i["kind"]]} for i in listen.when.show()],
+            "repeats": [{"at": crc32(words.encode()), "words": words} for i in listen.repeats.items if (words := listen.repeats.told(i))],
+            "focus": {"kind": study.plan[0][0], "until": study.plan[0][1], "rounds": sum(k == "work" for k, _ in study.plan), "what": study.what} if study.on else None,
+            "quiet": {"kind": rest.kind, "until": rest.until} if rest.kind and not study.on else None, "ringing": bool(listen.alarms.ringing or listen.timers.ringing)}
+
+
+def drop_for_app(kind: str, at: float) -> bool:
+    """Take one off. False if it wasn't there."""
+    if kind == "when":
+        there = any(abs(i["at"] - at) < 0.01 for i in listen.when.show())
+        listen.when.drop(at)
+        return there
+    if kind == "repeat":
+        return listen.repeats.drop(lambda i: crc32(listen.repeats.told(i).encode()) == at)
+    if kind == "ringing":
+        listen.alarms.answered()
+        listen.timers.answered()
+        return True
+    mine = {"timer": listen.timers, "alarm": listen.alarms}[kind]
+    time_of = (lambda w: w) if kind == "alarm" else (lambda w: w[0])
+    with mine.lock:
+        left = [w for w in mine.waiting if abs(time_of(w) - at) >= 0.01]
+        gone, mine.waiting = len(left) < len(mine.waiting), left
+        mine.save()
+    return gone
+
+
 def people() -> dict:
     """Who he knows to be about, for the app's map. He can tell a face from no face, never whose it is, and only its direction, not how far off."""
     return {"you": [round(v / 10) for v in seat], "face": link.face, "phone": listen.jarvis_home.ready().here}
@@ -1369,6 +1432,18 @@ def how_out(cli, desk, me) -> dict:
             **people(), "stacked": me.stacked, "loose": [round((me.maybe_loose[0] + REAR) / 10, 1), round(me.maybe_loose[1] / 10, 1)] if me.maybe_loose else None,
             "blocks": [[n, *(round(v / 10, 1) for v in (b.middle()[0] + REAR, b.middle()[1])), round(math.degrees(b.way)), round(clock + when)]
                        for n, (b, when) in list(me.known.items()) if n != me.holding]}
+
+
+def with_him() -> bool:
+    """Whether the owner is in the room and may be spoken to: their phone is near, or they have just spoken to him. Never while he's asleep."""
+    home = listen.jarvis_home.ready()
+    asleep = link.asleep and orders.where == "home"
+    return not asleep and not listen.hushed() and not os.environ.get("JARVIS_QUIETLY") and (home.near() or not home.out() and time.time() - listen.spoken_to < 600)
+
+
+def may_be_in_bed() -> bool:
+    """Whether a dark room late at night can mean the owner is asleep: not while their phone is out of range, nor once it has come off its charger that morning."""
+    return not listen.jarvis_home.ready().out() and not (time.localtime().tm_hour < 12 and listen.jarvis_home.up())
 
 
 def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
@@ -1398,7 +1473,7 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
             orders.where, listen.doing = "lost", "You are waiting to be put back on your charger."
             print("He isn't on his charger, so he won't drive until he's back on it.", flush=True)
             note("stuck", "he isn't on his charger")
-        dozing = asleep(on_charger(cli), seen, listen.rest.resting(), dozing)
+        dozing = link.asleep = asleep(on_charger(cli), seen, listen.rest.resting(), dozing)
         sleeping.on() if dozing and not listen.on_show(resting=True) else sleeping.off()
         pressed = key()
         if pressed == "\r":
@@ -1442,8 +1517,8 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
                 sleeping.off()
                 listen.rest.end()
                 was_resting = False
-                if orders.where == "home" and not stay_in and seen and seen[0] > LIGHT and cli.battery_voltage > GO_HOME_BELOW:
-                    orders.plan = [{"do": "morning"}]
+                if orders.where == "home" and seen and seen[0] > LIGHT and cli.battery_voltage > GO_HOME_BELOW:
+                    orders.plan = [{"do": "morning"}] + [{"do": "home"}] * stay_in  # the owner asked for this trip, so also when he's told to stay in
                     return True
                 cozmo_morning.from_charger(cli, ears)  # too dark to drive
                 cli.set_backpack_lights_off()
@@ -1476,7 +1551,7 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
                 listen.lit = seen[0] > LIGHT
                 if seen[0] < DARK:  # said in the small hours, "good night" still counted as somebody being up when the sun rose
                     listen.spoken_to = 0.0
-                if listen.rest.see(*seen):
+                if listen.rest.see(*seen, here=may_be_in_bed()):
                     print("It's light, so the night is over.", flush=True)
                     if orders.where == "home" and not stay_in and not listen.hushed():
                         return True
@@ -1508,7 +1583,10 @@ def at_home(brain, home: bool, all_day: bool = False, stay_in: bool = False) -> 
                 time.sleep(0.5)
                 note("home" if orders.where == "home" else "stuck", "" if orders.where == "home" else why)
                 gone = None
-                return home_loop(cli, brain, all_day, stay_in)
+                go = home_loop(cli, brain, all_day, stay_in)
+                if go:
+                    listen.alarms.bed = None  # sent out by somebody, so they are up: by himself he doesn't go while they sleep
+                return go
         except (OSError, pycozmo.exception.PyCozmoException) as e:
             print(f"Lost touch with him: {e}. Trying again.", flush=True)
             gone = gone or time.monotonic()
@@ -1633,7 +1711,7 @@ def main() -> int:
     parser.add_argument("--awake", action="store_true", help="the owner is up: end the night's rest, and he needn't be spoken to before he makes a sound")
     parser.add_argument("--no-map", action="store_true", help="don't open the map window")
     parser.add_argument("--once", action="store_true", help="finish after this outing instead of waiting for Enter")
-    parser.add_argument("--nudge", type=float, default=0.0, metavar="MM", help="with --at: he backed on to something, so go this far forward first, slowly")
+    parser.add_argument("--nudge", type=float, default=0.0, metavar="MM", help="with --at: he backed on to something, so go this far forward first, slowly. Below 0: he drove on to it, so back")
     parser.add_argument("--unsure", action="store_true", help="with --at: he may be a few cm from there, so he gets clear and finds the logo first, as in a rescue")
     parser.add_argument("--steps", metavar="STEPS", help='with --at: only these, then stop. [["go", out, right], ["face", degrees], ["back", cm], ["push", cm], ["inch", degrees, cm], ["bring_in", block], ["roll", block]]')
     parser.add_argument("--barred", type=int, default=0, metavar="MM", help="with --at: a block is right in front of him, between him and his charger. Back off this far, then drag it out")
@@ -1651,7 +1729,7 @@ def main() -> int:
         cozmo_desk.PACES, cozmo_desk.PACE_WORTH = (args.pace,), (1.0,)
     first = None
     if args.do:
-        first = orders_check('{"moves":%s,"say":""}' % args.do, extra=("put_aside", "lift_pair", "pyramid", "morning"))
+        first = orders_check('{"moves":%s,"say":""}' % args.do, extra=("put_aside", "lift_pair", "pyramid", "morning", "feel_right", "see_corners", "feel_drift"))
     if args.practice:  # only from the command line, never by voice
         first = {"moves": [*(first["moves"] if first else ()), {"do": "practice", "what": args.practice}, {"do": "home"}], "say": ""}
     if args.do or args.practice:
@@ -1672,6 +1750,7 @@ def main() -> int:
     faulthandler.enable()  # says where, if it ever crashes outright again (r95)
     sys.stdout = Clock(sys.stdout)
     threading.Thread(target=watch_silence, args=(sys.stdout, threading.get_ident()), daemon=True).start()
+    cozmo_log.start()  # after Clock, which passes answers on in pieces
     single = take_over() if args.take_over else listen.only_listener()
     if single is None:
         return 3
@@ -1692,6 +1771,9 @@ def main() -> int:
     link.desk = {"fence": [[x / 10, y / 10] for x, y in FENCE], "front": FRONT_EDGE / 10, "right": RIGHT_EDGE / 10, "monitor": [MONITOR_OUT / 10, -MONITOR_LEFT / 10],
                  "pad": -MOUSE_PAD_LEFT / 10}
     link.short, link.claude, link.place = find_order, claude, lambda: orders.place() if callable(orders.place) else orders.place
+    link.own, link.kept, link.drop = from_app, kept_for_app, drop_for_app
+    link.near = with_him
+    listen.from_app, listen.unheard = link.to_say, link.silent
     jarvis_link.start()
     feed = None
     waiting = args.wait or listen.rest.resting()  # told good night before the program was restarted: then he stays put

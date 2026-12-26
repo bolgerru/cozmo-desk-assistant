@@ -22,7 +22,7 @@
 html{height:var(--tall,100%);margin:0;font:100% -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 @supports(font:-apple-system-body){html{font:-apple-system-body}}
 body{height:100%;margin:0;position:relative;background:var(--bg);color:var(--ink);line-height:1.4;overscroll-behavior:none}
-button,input{font:inherit;color:inherit}
+button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;min-height:44px;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform 140ms var(--ease-out),background-color 140ms ease,opacity 140ms ease}
 button:active:not(:disabled){transform:scale(.97)}
 button:disabled{opacity:.45;cursor:default}
@@ -48,6 +48,7 @@ main{height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-d
 #top{position:absolute;z-index:3;inset:0 0 auto;min-height:var(--top);padding:calc(env(safe-area-inset-top) + 16px) 20px 0;border-radius:0;display:flex;align-items:center;justify-content:center;gap:10px;background:#0e1113d9;color:#eef1f1;font-size:1rem;font-weight:620;
 -webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);opacity:0;transform:translateY(-8px);pointer-events:none;visibility:hidden;transition:opacity 160ms ease,transform 160ms var(--ease-out),visibility 0s 160ms}
 #top{touch-action:none}
+@media (pointer:fine){*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
 #top.on{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity 200ms ease,transform 200ms var(--ease-out),visibility 0s}
 #top.on:active{transform:none}
 #top .eyes{--u:.46px;margin:-2px -4px}
@@ -73,16 +74,28 @@ main{height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-d
 #due .when strong{display:block;font-size:1.6rem;line-height:1;letter-spacing:-.03em;font-weight:680;color:var(--ink)}
 #due .when.bad,#due .when.bad strong{color:var(--bad)}
 #due .when.word{font-size:.95rem;font-weight:680}
+#due .rows>li{padding:0 6px 0 0;gap:0}
+#due .open{flex:1;display:flex;gap:14px;align-items:center;text-align:left;padding:12px 6px 12px 16px;min-height:60px;border-radius:16px}
+#due .open:active:not(:disabled){transform:none;background:var(--press)}
+#due .tick{margin:0}
+#due .off .what{text-decoration:none}
+#due .more+.more{border-radius:0}
+#due .after{margin-top:10px}
+#due .after li{padding:0 16px 12px;font-size:.95rem;overflow-wrap:anywhere}
+#due-say{background:var(--card);border-radius:16px;padding:14px 16px;margin-bottom:10px}
+#own{background:var(--card);border-radius:16px;padding:14px 16px;margin-top:10px;display:grid;gap:10px}
+#own input{width:100%;background:var(--bg)}
 .more{width:100%;color:var(--act);font-weight:600;border-top:1px solid var(--line);border-radius:0 0 16px 16px}
 .more:active{background:var(--press)}
 
 .bar{display:flex;gap:8px;margin-top:10px}
-input{flex:1;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-size:max(16px,1rem)}
-input::placeholder{color:var(--soft)}
+input,textarea{flex:1;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-size:max(16px,1rem)}
+input::placeholder,textarea::placeholder{color:var(--soft)}
 .go{background:var(--act);color:var(--on-act);border-radius:14px;padding:0 20px;min-height:48px;font-weight:620;flex:none}
 .wide{width:100%;margin-top:10px}
 .quiet{color:var(--act);font-weight:600;padding:0 6px;margin-right:-6px}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.rows>li.noticed{align-items:center}
 .rows>li.item{align-items:center;padding-block:4px;min-height:48px;--from:56px;overflow:hidden}
 .tick{width:44px;height:44px;margin:-2px -9px;flex:none;display:grid;place-items:center}
 .tick::before{content:"";grid-area:1/1;width:26px;height:26px;border:2px solid var(--soft);border-radius:50%;transition:background-color 120ms ease,border-color 120ms ease}
@@ -153,8 +166,59 @@ input::placeholder{color:var(--soft)}
 #dock::before{content:"";position:absolute;inset:-18px 0 0;background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 70%,transparent) 18px);pointer-events:none}
 #asking{position:relative;padding:6px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
 #asking form{position:relative;max-width:720px;margin:auto}
-#asking input{width:100%;min-height:50px;border-radius:25px;padding-right:56px}
-#asking button{position:absolute;right:4px;top:4px;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center}
+#ask-text{display:block;width:100%;height:50px;min-height:50px;max-height:9.5em;border-radius:25px;padding:12px 56px 12px 52px;resize:none;line-height:1.4;overflow-y:auto}
+#ask>button{position:absolute;right:4px;bottom:4px;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center}
+#ask>#clip{right:auto;left:4px;color:var(--act)}
+/* Things to say with one tap, and the files that go with the next question */
+#quick{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 max(-12px,-1*env(safe-area-inset-right)) 8px max(-12px,-1*env(safe-area-inset-left));padding:0 14px}
+#quick::-webkit-scrollbar{display:none}
+#quick button{flex:none;min-height:40px;padding:0 15px;border-radius:20px;background:var(--card);font-size:.92rem;font-weight:560;box-shadow:0 1px 4px #0001}
+#held{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.file{display:inline-flex;align-items:center;gap:9px;max-width:100%;min-height:44px;padding:4px 14px 4px 10px;border-radius:14px;background:var(--card);text-align:left;font-size:.92rem;font-weight:560;position:relative;overflow:hidden}
+.file svg{color:var(--act)}
+.file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .soft{flex:none;font-weight:400}
+#held .file{padding-right:2px;box-shadow:0 1px 4px #0001}
+#held .file::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--act);transform-origin:left;transform:scaleX(var(--sent,1));transition:transform 200ms linear,opacity 300ms ease 200ms}
+#held .file.in::after{opacity:0}
+#held .file button{width:40px;min-height:40px;padding:0;display:grid;place-items:center;color:var(--soft)}
+#held .file button svg{width:18px;height:18px;color:inherit}
+.said .file{background:color-mix(in srgb,currentColor 12%,transparent);margin-top:8px}
+.said.you .file svg,.said.you .file .soft{color:inherit}
+/* Something to approve: all of it can be read before the tap */
+.card{align-self:stretch;background:var(--card);border-radius:20px;padding:16px;margin:2px 0 10px}
+.card h3{margin:0 0 8px;font-size:1.05rem;letter-spacing:-.01em;font-weight:680}
+.card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}
+.card dt{color:var(--soft);font-size:.875rem;line-height:1.6}
+.card dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.card dd.wide{grid-column:1/-1;border-top:1px solid var(--line);margin-top:6px;padding:10px 0 2px}
+.card .file{background:var(--press);margin:8px 8px 0 0}
+.card .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.card .two button{border-radius:14px;min-height:48px;font-weight:620;padding:0 8px}
+.card .two button:first-child{background:var(--press)}
+.card .end{margin-top:10px;font-weight:600}
+.card.over{opacity:.72}
+/* Rows with something to take off at the end */
+.rows>li.take{align-items:center;padding-block:6px;padding-right:4px}
+.take>button.x{flex:none;width:44px;padding:0;display:grid;place-items:center;color:var(--soft)}
+.take>button.x svg{width:18px;height:18px}
+.rows>li.doc{padding:0;display:block}
+.doc>button{width:100%;display:flex;align-items:center;gap:12px;padding:8px 16px;text-align:left;min-height:52px}
+.doc>button:active:not(:disabled){transform:none;background:var(--press)}
+.doc svg{color:var(--act)}
+.doc .what{flex:1}
+/* Asking for something new */
+#wish{display:block;width:100%;min-height:92px;padding:12px 16px;resize:vertical;line-height:1.4}
+#live{background:var(--card);border-radius:16px;padding:14px 16px}
+#live li{padding:3px 0;color:var(--soft);font-size:.92rem;overflow-wrap:anywhere}
+#live li:last-child{color:var(--ink)}
+.after{background:var(--card);border-radius:16px;margin-top:8px}
+.after summary{list-style:none;padding:12px 16px;cursor:pointer;min-height:48px}
+.after summary::-webkit-details-marker{display:none}
+.after summary b{font-weight:580;display:block}
+.after p{padding:0 16px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.after button{margin:0 0 6px 10px}
+body.drop::after{content:"Drop it to attach it";position:absolute;inset:0;z-index:9;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 86%,transparent);font-size:1.3rem;font-weight:680;border:3px dashed var(--act)}
 nav{position:relative;display:flex;background:color-mix(in srgb,var(--card) 80%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);padding:4px 6px max(4px,env(safe-area-inset-bottom) - 10px);touch-action:none}
 nav button{flex:1;min-height:52px;padding:4px 0;font-size:.72rem;color:var(--soft);font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 nav button:active:not(:disabled){transform:scale(.94)}
@@ -171,6 +235,15 @@ dialog{border:0;padding:22px;border-radius:22px;width:min(330px,calc(100vw - 48p
 dialog::backdrop{background:#0007;transition:opacity 200ms ease}
 @starting-style{dialog[open]{opacity:0;transform:scale(.96)}dialog[open]::backdrop{opacity:0}}
 dialog h2{margin:0 0 6px}
+#file-sheet h2{overflow-wrap:anywhere}
+#file-sheet div{grid-template-columns:1fr}
+#due-sheet{max-height:min(82dvh,640px);overflow-y:auto;overscroll-behavior:contain}
+#due-sheet h2,#due-sheet p{overflow-wrap:anywhere}
+#due-sheet p{margin-top:8px}
+#due-sheet div{grid-template-columns:1fr}
+#due-sheet a{color:var(--act);font-weight:600;display:inline-block;padding:10px 0}
+#due-sheet label{display:block;margin-top:14px}
+#due-sheet input{display:block;width:100%;margin-top:6px}
 dialog div{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
 dialog button{min-height:48px;padding:0 6px;border-radius:14px;font-weight:620;background:var(--press)}
 dialog .go{background:var(--act)}
@@ -194,6 +267,8 @@ dialog .go{background:var(--act)}
 <symbol id="i-right" viewBox="0 0 24 24"><path d="M15.500 4.500l4 4-4 4"/><path d="M19 8.500h-8.500a6 6 0 0 0 0 12H13"/></symbol>
 <symbol id="i-shut" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
 <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5.500M6 11.500l6-6 6 6"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="M12 5.500v13M5.500 12h13"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M13.500 3.500H8A2.500 2.500 0 0 0 5.500 6v12A2.500 2.500 0 0 0 8 20.500h8a2.500 2.500 0 0 0 2.500-2.500V8.500z"/><path d="M13.500 3.500V8.500h5M9 13h6M9 16.500h4"/></symbol>
 <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4.500 12.500l5 5 10-11"/></symbol>
 </svg>
 <main id="main">
@@ -201,17 +276,28 @@ dialog .go{background:var(--act)}
 <div id="sheet">
   <section class="page" id="p-today">
     <h2 class="title" id="date"></h2><p id="weather" class="soft"></p>
-    <div class="head"><h2>Deadlines</h2><button class="quiet" id="again">Refresh</button></div>
+    <div class="head"><h2>Deadlines</h2><button class="quiet" id="again">Check now</button></div>
     <div id="due"></div>
+    <button class="quiet" id="own-open" style="margin-left:-6px">Add your own</button>
+    <form id="own" hidden><input id="own-title" placeholder="What is due" autocomplete="off" maxlength="120" aria-label="What is due"><label class="soft">When (you can leave this out)<input id="own-due" type="datetime-local" style="margin-top:6px"></label><button class="go">Add deadline</button></form>
     <h2>Calendar</h2><div id="events"></div>
     <h2>To do</h2><ul class="rows" id="todo"></ul>
     <form class="bar" id="add"><input id="add-text" placeholder="Add to your to-do list" autocomplete="off" enterkeyhint="done" aria-label="New to-do"><button class="go">Add</button></form>
+    <div id="noticed" hidden><h2>He crossed off</h2><ul class="rows" id="noticed-rows"></ul></div>
     <div id="others"></div>
+    <div id="reminding" hidden><h2>Reminders</h2><ul class="rows" id="reminders"></ul></div>
+    <div class="head"><h2>Files</h2><button class="quiet" id="send-file">Send a file</button></div>
+    <div id="files"></div>
   </section>
   <section class="page" id="p-talk" hidden><div id="talk"></div></section>
   <section class="page" id="p-skills" hidden>
     <div class="big" id="totals"></div>
     <p id="myday" style="margin-top:18px"></p>
+    <h2>Improve him</h2>
+    <div id="live" hidden><b id="live-why"></b><ul id="live-steps" role="status" style="margin-top:8px"></ul><button class="quiet" id="live-stop" style="margin-left:-6px">Stop it</button></div>
+    <form id="improve"><textarea id="wish" placeholder="What should he, or this app, do better?" aria-label="What should be improved"></textarea>
+      <p class="soft" id="wish-say" style="margin-top:8px"></p><button class="go wide">Start a session</button></form>
+    <div id="fixes" style="margin-top:14px"></div>
     <h2>What he can do</h2><p class="soft" style="margin-bottom:10px">Each mark is one of his last ten tries, newest on the right. Filled means it worked.</p>
     <ul class="rows" id="skills"></ul>
     <h2>What he's working out</h2><p class="soft" style="margin-bottom:10px">Ways of doing something that he is still comparing, by how often each worked lately.</p>
@@ -239,7 +325,7 @@ dialog .go{background:var(--act)}
     <h2>Right now</h2><ul class="rows" id="facts"></ul>
     <h2>Things he remembers for you</h2><ul class="rows" id="kept"></ul>
     <h2>Alerts</h2>
-    <button class="setting" id="alerts-on" role="switch" aria-checked="false"><span><b>Alerts on this phone</b><span class="soft" id="alerts-say">When he needs a hand, and a day and 3 hours before a deadline.</span></span><span class="switch"></span></button>
+    <button class="setting" id="alerts-on" role="switch" aria-checked="false"><span><b>Alerts on this phone</b><span class="soft" id="alerts-say">When he needs a hand, when something new is due, and a day and 3 hours before a deadline.</span></span><span class="switch"></span></button>
     <button class="quiet" id="alerts-test" hidden>Send a test</button>
   </section>
 </div>
@@ -247,9 +333,12 @@ dialog .go{background:var(--act)}
 <button id="top" aria-label="Back to the top"><canvas class="eyes grey" aria-hidden="true"></canvas><span id="how-short"></span></button>
 <div id="dock">
   <div id="note" role="status"><span></span><button hidden>Undo</button></div>
-  <div id="asking" hidden><form id="ask"><input id="ask-text" placeholder="Ask Jarvis, or tell him what to do" autocomplete="off" enterkeyhint="send" aria-label="Ask Jarvis"><button class="go" aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button></form></div>
+  <div id="asking" hidden><div style="max-width:720px;margin:auto"><div id="quick"></div><div id="held"></div></div><form id="ask"><button type="button" id="clip" aria-label="Attach a file"><svg class="i"><use href="#i-clip"/></svg></button><textarea id="ask-text" rows="1" placeholder="Ask, or tell him what to do" autocomplete="off" enterkeyhint="send" aria-label="Ask Jarvis"></textarea><button class="go" aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button></form></div>
   <nav id="nav"><button data-p="today" aria-current="page"><svg class="i"><use href="#i-today"/></svg>Today</button><button data-p="talk"><svg class="i"><use href="#i-talk"/></svg>Talk</button><button data-p="skills"><svg class="i"><use href="#i-skills"/></svg>Skills</button><button data-p="robot"><svg class="i"><use href="#i-robot"/></svg>Robot</button></nav>
 </div>
+<input type="file" id="pick" multiple hidden>
+<dialog id="file-sheet" aria-labelledby="file-name"><h2 id="file-name"></h2><p class="soft" id="file-about"></p><div><button class="go" id="file-get">Share or save</button><button id="file-ask">Ask about it</button><button id="file-drop" class="bad">Remove it from the PC</button><button id="file-shut">Close</button></div></dialog>
+<dialog id="due-sheet" aria-labelledby="due-title"><h2 id="due-title"></h2><section id="due-about"></section><label class="soft" id="due-when">Its date<input type="datetime-local" id="due-date"></label><div><button class="go" id="due-tick"></button><button id="due-cal">Add to your calendar</button><button id="due-drop" class="bad">Take it off this list</button><button id="due-shut">Close</button></div></dialog>
 <dialog id="quiet-ask" aria-labelledby="quiet-title"><h2 id="quiet-title">Move him anyway?</h2><p class="soft">He has been told to be quiet, and his motors are loud.</p><div><button value="no" autofocus>Leave him</button><button class="go" value="yes">Move him</button></div></dialog>
 <script>
 {
@@ -425,26 +514,87 @@ async function drawNow() {
   $('home-why').textContent = n.state === 'out' || n.state === 'home' ? '' : 'You can use this while he is out on the desk.'
 }
 
+// Deadlines. He reads them from Blackboard himself; what is ticked, added or taken off here stays that way
+let planTimer, dues = [], showDone = false, opened = null
+const dueDate = d => { const at = local(d); return at.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'}) + (d.length === 10 ? '' : ' ' + clock(at)) }
+const deadline = body => api('deadlines', body).then(r => { if (r.error) throw new Error(r.error); if (r.due) drawPlan(r) })
+function dueRow(d) {
+  const n = d.due ? days(local(d.due)) : null, word = d.done ? 'Done' : d.late ? 'Late' : n === null ? 'No date' : n === 0 ? 'Today' : ''
+  const when = el('span', 'when' + (word ? ' word' : '') + (!d.done && (d.late || n !== null && n <= 2) ? ' bad' : ''), word)
+  if (!word) when.append(el('strong', '', String(n)), n === 1 ? 'day' : 'days')
+  const what = el('span', 'what', el('span', '', d.title), el('span', 'soft', [d.course, d.due ? dueDate(d.due) : d.when, d.status, d.done ? '' : d.weight].filter(Boolean).join(', ')),
+    d.off && !d.done ? el('span', 'soft bad', 'May be cancelled') : null, d.also && !d.done ? el('span', 'soft bad', 'Blackboard gives two dates') : null)
+  const li = el('li', d.done ? 'done off' : '')
+  if (!d.id) { li.append(el('span', 'open', when, what)); return li }  // an exam from the calendar
+  const open = el('button', 'open', when, what); open.onclick = () => dueSheet(d.id); li.append(open)
+  if (d.ticked || !d.done) {  // what Blackboard says was handed in can't be unticked
+    const b = el('button', 'tick', icon('tick')); b.setAttribute('aria-label', (d.ticked ? 'Not done: ' : 'Done: ') + d.title); b.onclick = () => tickDue(d, li); li.append(b)
+  }
+  return li
+}
+async function tickDue(d, li) {
+  const done = !d.ticked
+  li?.classList.toggle('off', done); eyes.feel(done ? 'Happiness' : 'Neutral', 1500, done ? hop : nod)
+  try {
+    await Promise.all([api('deadlines', {do: done ? 'tick' : 'untick', id: d.id}), new Promise(r => setTimeout(r, li ? 320 : 0))])
+    drawPlan(await api('plan')); note(done ? 'Done. This is only on your list: nothing is sent to Blackboard.' : 'Back on your list.', () => deadline({do: done ? 'untick' : 'tick', id: d.id}).catch(e => oops(e.message)))
+  } catch (e) { li?.classList.toggle('off', !done); oops(e.message) }
+}
+function dueSheet(id) {
+  const d = opened = dues.find(x => x.id === id); if (!d) return
+  const say = (text, cls) => text ? el('p', cls || '', text) : null
+  $('due-title').textContent = d.title
+  const link = d.link?.startsWith('https://') ? el('a', '', 'Open the module in Blackboard') : null
+  if (link) { link.href = d.link; link.target = '_blank'; link.rel = 'noopener' }
+  put('due-about', ...[say([d.course, d.weight].filter(Boolean).join(', '), 'soft'), say(d.due ? (d.in_person ? '' : 'Due ') + dueDate(d.due) + (days(local(d.due)) >= 0 ? '' : ', ' + -days(local(d.due)) + ' days ago') : d.when || 'No date yet'),
+    say(d.status), d.also ? say(d.also.source + ' says ' + dueDate(d.also.due) + ': "' + d.also.quote + '". That is not what the gradebook says, so check with the lecturer. The earlier one counts here.', 'bad') : null,
+    d.off ? say('It may be cancelled. Blackboard says: "' + d.off + '"', 'bad') : null, d.gone ? say('It is no longer on Blackboard.', 'bad') : null, say(d.notes),
+    say([d.source ? 'From: ' + d.source : '', d.quote ? '"' + d.quote + '"' : ''].filter(Boolean).join('. '), 'soft'), link].filter(Boolean))
+  $('due-when').hidden = d.fixed || d.done; const at = d.due && local(d.due)
+  $('due-date').value = at ? new Date(at - at.getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : ''
+  $('due-tick').hidden = d.done && !d.ticked; $('due-tick').textContent = d.ticked ? 'Not done after all' : 'I have done this'
+  $('due-cal').hidden = d.done || !d.due || local(d.due) < new Date(); $('due-cal').textContent = d.calendar ? 'Add to your calendar again' : 'Add to your calendar'
+  if (!$('due-sheet').open) $('due-sheet').showModal()
+}
+$('due-shut').onclick = () => $('due-sheet').close()
+$('due-sheet').onclick = e => { if (e.target === $('due-sheet')) $('due-sheet').close() }
+$('due-tick').onclick = () => { $('due-sheet').close(); tickDue(opened) }
+$('due-date').onchange = () => { const v = $('due-date').value; deadline({do: 'date', id: opened.id, due: v}).then(() => note(v ? 'Date set.' : 'Date taken off.')).catch(e => oops(e.message)) }
+$('due-drop').onclick = () => { const {id} = opened; $('due-sheet').close(); deadline({do: 'drop', id}).then(() => note('Taken off your list.', () => deadline({do: 'back', id}).catch(e => oops(e.message)))).catch(e => oops(e.message)) }
+$('due-cal').onclick = () => { $('due-sheet').close(); deadline({do: 'to_calendar', id: opened.id}).then(() => { show('talk'); note('Check it, then tap Add.') }).catch(e => oops(e.message)) }
+$('own-open').onclick = () => { $('own').hidden = !$('own').hidden; if (!$('own').hidden) $('own-title').focus() }
+$('own').onsubmit = e => {
+  e.preventDefault(); const title = $('own-title').value.trim(); if (!title) return note('Say what is due first.')
+  deadline({do: 'add', title, due: $('own-due').value}).then(() => { $('own-title').value = $('own-due').value = ''; $('own').hidden = true; eyes.feel('Neutral', 700, nod); note('Added.') }).catch(e => oops(e.message))
+}
+
+function drawDue(p) {
+  const d = {news: [], unopened: [], modules: [], ...p.due}, exams = (p.events.rows || []).filter(e => e.exam && days(local(e.start)) >= 0).map(e => ({title: e.title, due: e.start, course: e.where, status: ''}))
+  dues = d.rows || []
+  const all = [...dues, ...exams].sort((a, b) => (a.due ? +local(a.due) : 1e15) - (b.due ? +local(b.due) : 1e15))
+  // The next five that still have to be done, then the rest when asked
+  const todo = all.filter(x => !x.done), done = all.filter(x => x.done).reverse(), shown = allDue ? todo : todo.slice(0, 5)
+  const button = (text, f) => { const b = el('button', 'more', text); b.onclick = () => { f(); drawPlan(p) }; return b }
+  const signedOut = d.problem === 'signed out', say = []
+  if (signedOut) say.push(el('b', '', 'Blackboard has signed you out'), el('p', 'soft', d.signing ? 'Its sign-in window is open on your PC. Sign in there and he checks again by himself.' : 'He can\'t see anything new until you sign in at the PC.'))
+  else if (d.problem) say.push(el('b', '', 'The last check failed'), el('p', 'soft', d.problem + ' He tries again within the hour.'))
+  if (d.left) say.push(el('p', 'soft', d.left + (d.left === 1 ? ' new page hasn\'t' : ' new pages haven\'t') + ' been read for dates yet. He tries again within the hour.'))
+  if (d.unopened.length) say.push(el('p', 'soft', 'Couldn\'t open: ' + d.unopened.join('; ')))
+  if (signedOut && !d.signing) { const b = el('button', 'go wide', 'Open the sign-in window on the PC'); b.onclick = () => deadline({do: 'sign_in'}).then(() => { note('It is open on the PC.'); load() }).catch(e => oops(e.message)); say.push(b) }
+  const box = say.length ? el('div', '', ...say) : null; if (box) box.id = 'due-say'
+  const recent = d.news.filter(n => Date.now() / 1000 - n.at < 14 * 86400), old = $('due').querySelector('details')?.open
+  const news = recent.length ? el('details', 'after', el('summary', '', el('b', '', 'New on Blackboard'), el('span', 'soft', recent.length + (recent.length === 1 ? ' thing' : ' things') + ' in the last two weeks')),
+    el('ul', '', ...recent.map(n => el('li', '', n.text, el('span', 'soft', ' ' + ago(n.at)))))) : null
+  if (news && old) news.open = true
+  put('due', ...[d.at ? el('p', 'soft age', d.busy ? 'Checking Blackboard. The last full check was ' + ago(d.at) + '.' : (d.modules.length ? 'Checked all ' + d.modules.length + ' modules ' : 'Checked ') + ago(d.at)) : el('p', 'empty', d.busy ? 'Reading all your modules for the first time.' : 'Blackboard hasn\'t been checked yet.'), box,
+    todo.length || done.length ? el('div', 'rows', el('ul', 'rows', ...(todo.length ? shown.map(dueRow) : [el('li', '', el('span', 'open empty', 'Nothing left to do.'))])), todo.length > shown.length ? button('Show ' + (todo.length - shown.length) + ' more', () => allDue = true) : null,
+      done.length ? button(showDone ? 'Hide what is finished' : 'Finished (' + done.length + ')', () => showDone = !showDone) : null, showDone ? el('ul', 'rows', ...done.map(dueRow)) : null) : null, news].filter(Boolean))
+}
 function drawPlan(p) {
   const status = (part, name) => part.busy && !part.rows ? el('p', 'empty', 'Reading ' + name + '. This takes up to a minute.') : part.failed && !part.rows ? el('p', 'empty bad', "Couldn't read " + name + ' just now.') : null
-  const exams = (p.events.rows || []).filter(e => e.exam && days(local(e.start)) >= 0).map(e => ({title: e.title, due: e.start, course: e.where, whole: e.whole, status: ''}))
-  const due = [...(p.due.rows || []), ...exams].sort((a, b) => local(a.due) - local(b.due))
-  const list = due.map(d => {
-    const at = local(d.due), n = days(at)
-    const word = d.done ? 'Done' : d.late || n < 0 ? 'Late' : n === 0 ? 'Today' : ''
-    const li = row(word || '', d.title,
-      [d.course, at.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'}) + (d.whole ? '' : ' ' + clock(at)), d.status].filter(Boolean).join(', '), d.done ? 'done' : '')
-    if (word) li.firstChild.classList.add('word'); else li.firstChild.append(el('strong', '', String(n)), n === 1 ? 'day' : 'days')
-    if (!d.done && (d.late || n <= 2)) li.firstChild.classList.add('bad')
-    return li
-  })
-  // The next five that still have to be done, then the rest when asked
-  const next = list.filter(li => !li.classList.contains('done')).slice(0, 5), others = list.length - next.length
-  const more = others && !allDue ? el('button', 'more', 'Show ' + others + ' more') : null
-  if (more) more.onclick = () => { allDue = true; drawPlan(p) }
   // What was read last is there at once, and is read again behind it when it's old
   const age = (part, name) => part.rows && part.failed ? el('p', 'soft bad age', "Couldn't read " + name + ' just now. This is from ' + ago(part.at) + '.') : part.rows ? el('p', 'soft age', (part.busy ? 'Checking again. This is from ' : 'Read ') + ago(part.at)) : ''
-  put('due', age(p.due, 'Blackboard'), status(p.due, 'Blackboard') || '', list.length ? el('div', 'rows', el('ul', 'rows', ...(allDue ? list : next)), more) : p.due.rows ? el('p', 'empty', 'Nothing due in the next two months.') : '')
+  drawDue(p)
   const by = new Map(), today = midnight(new Date())
   for (const e of p.events.rows || []) {
     const end = e.end ? local(e.end) : local(e.start)
@@ -458,9 +608,9 @@ function drawPlan(p) {
       return row(e.whole ? 'All day' : clock(local(e.start)), e.title, [e.where, last && midnight(last) > new Date(key) ? 'until ' + dayName(last) : ''].filter(Boolean).join(', '))
     }))])
   put('events', age(p.events, 'your calendar'), status(p.events, 'your calendar') || '', ...(soon.length ? soon : p.events.rows ? [el('p', 'empty', 'Nothing coming up.')] : []))
-  $('again').disabled = p.due.busy || p.events.busy
-  $('again').textContent = p.due.busy || p.events.busy ? 'Reading' : 'Refresh'
-  if (p.due.busy || p.events.busy) setTimeout(() => api('plan').then(drawPlan).catch(() => {}), 4000)
+  const busy = p.due.busy || p.events.busy
+  $('own-open').hidden = !p.due.modules; $('again').disabled = busy; $('again').textContent = busy ? 'Checking' : 'Check now'
+  clearTimeout(planTimer); if (busy || p.due.signing) planTimer = setTimeout(() => api('plan').then(drawPlan).catch(() => {}), 4000)
 }
 
 function drawLists(l) {
@@ -471,6 +621,14 @@ function drawLists(l) {
   }
   const todo = l.lists['to-do'] || []
   put('todo', ...(todo.length ? todo.map(t => item('to-do', t)) : [el('li', 'empty', 'Nothing to do.')]))
+  const seen = l.noticed || []  // what an email or a WhatsApp showed was done (jarvis_done.py)
+  $('noticed').hidden = !seen.length
+  put('noticed-rows', ...seen.map(r => {
+    const b = el('button', 'quiet', 'Put back'), at = s => dayName(new Date(s * 1e3)).replace(/^[TY](?=oday|esterday)/, c => c.toLowerCase()) + ' at ' + new Date(s * 1e3).toTimeString().slice(0, 5)
+    b.setAttribute('aria-label', 'Put back: ' + r.item); b.onclick = () => { b.disabled = true; api('lists', {do: 'add', list: 'to-do', item: r.item}).then(now => { drawLists(now); note('Back on your list. He leaves that one to you now.') }).catch(e => { b.disabled = false; oops(e.message) }) }
+    return el('li', 'noticed', el('span', 'what', el('span', '', r.item), el('span', 'soft', 'Noticed ' + at(r.at) + ', from ' + (r.source === 'email' ? 'an email ' : 'a WhatsApp ') + (r.mine ? 'you sent ' + r.who : 'from ' + r.who).trim() + (r.mine ? ', ' : ', sent ') + at(r.sent)),
+      el('span', 'soft', '\u201c' + r.quote + '\u201d')), b)
+  }))
   put('others', ...Object.entries(l.lists).filter(([n]) => n !== 'to-do').flatMap(([n, items]) => [el('h2', '', n[0].toUpperCase() + n.slice(1)), el('ul', 'rows', ...items.map(t => item(n, t)))]))
   put('kept', ...(l.kept.length ? l.kept.map(([at, what]) => el('li', '', el('span', 'what', el('span', '', what), el('span', 'soft', dayName(new Date(at * 1e3)))))) : [el('li', 'empty', 'Nothing yet. Tell him "remember that", then what.')]))
 }
@@ -627,35 +785,202 @@ const reallyMove = () => new Promise(done => { const d = $('quiet-ask'); if (d.o
 $('quiet-ask').onclick = e => { const b = e.target.closest('button'); if (b || e.target === $('quiet-ask')) $('quiet-ask').close(b ? b.value : 'no') }
 const robot = () => api('robot').then(drawRobot).catch(() => {})
 
+// Files. They live in one folder on the PC: what is sent from here lands there, and what is put there can be fetched from here
+let files = [], held = [], open = null
+const size = n => n < 1e3 ? n + ' bytes' : n < 1e6 ? Math.round(n / 1e3) + ' KB' : (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + ' MB'
+const chip = (f, more) => { const b = el('button', 'file', icon('file'), el('span', '', f.name), f.size ? el('span', 'soft', size(f.size)) : null); b.type = 'button'; b.onclick = () => sheet(f.name); return b }
+let allFiles = false
+function drawFiles() {
+  const list = allFiles ? files : files.slice(0, 5), more = files.length > list.length ? el('button', 'more', 'Show ' + (files.length - 5) + ' more') : null
+  if (more) more.onclick = () => { allFiles = true; drawFiles() }
+  put('files', files.length ? el('div', 'rows', el('ul', 'rows', ...list.map(f => { const b = el('button', '', icon('file'), el('span', 'what', el('span', '', f.name), el('span', 'soft', size(f.size) + ', ' + ago(f.at)))); b.onclick = () => sheet(f.name); return el('li', 'doc', b) })), more)
+    : el('p', 'empty', 'What you send lands in the "Jarvis files" folder on your PC. Put something in that folder to get it here.'))
+}
+const loadFiles = () => api('files').then(f => { files = f; drawFiles() })
+// An iPhone can hand over photos in a kind that nothing else reads
+async function plainPicture(f) {
+  if (!/hei[cf]/i.test(f.type + ' ' + f.name)) return f
+  try {
+    const pic = await createImageBitmap(f), cv = el('canvas'); cv.width = pic.width; cv.height = pic.height; cv.getContext('2d').drawImage(pic, 0, 0)
+    const blob = await new Promise(done => cv.toBlob(done, 'image/jpeg', .9))
+    return blob ? new File([blob], f.name.replace(/\.hei[cf]$/i, '') + '.jpg', {type: 'image/jpeg'}) : f
+  } catch { return f }
+}
+const send = (f, going) => new Promise((done, fail) => {
+  const x = new XMLHttpRequest()
+  x.open('POST', '/api/file?name=' + encodeURIComponent(f.name || 'File')); x.setRequestHeader('X-Jarvis', '1'); x.setRequestHeader('Content-Type', 'application/octet-stream'); x.responseType = 'json'
+  x.upload.onprogress = e => e.lengthComputable && going(e.loaded / e.total)
+  x.onload = () => x.status === 200 ? done(x.response.name) : fail(new Error(x.response?.error || "That file couldn't be sent."))
+  x.onerror = () => fail(new Error("The PC can't be reached, so that file wasn't sent."))
+  x.send(f)
+})
+let attach = true
+async function take(list, ask) {
+  for (let f of list) {
+    f = await plainPicture(f)
+    if (!ask) {
+      note('Sending ' + f.name)
+      try { await send(f, () => {}); eyes.feel('Happiness', 1200, nod); note('It is on your PC, in "Jarvis files".') } catch (e) { oops(e.message) }
+      continue
+    }
+    if (held.length > 7) { note('That is as many as go with one question.'); break }
+    const h = {file: f, name: null, sent: 0}; held.push(h); drawHeld()
+    send(f, part => { h.sent = part; h.chip?.style.setProperty('--sent', part) }).then(name => { h.name = name; h.sent = 1; drawHeld() }).catch(e => { held = held.filter(x => x !== h); drawHeld(); oops(e.message) })
+  }
+  if (!ask) loadFiles().catch(() => {})
+}
+const offer = () => $('quick').hidden = held.length || busy || $('ask-text').value || cards.some(c => c.state === 'waiting' || c.state === 'doing')
+function drawHeld() {
+  put('held', ...held.map(h => {
+    const x = el('button', '', icon('shut')); x.type = 'button'; x.setAttribute('aria-label', 'Leave out ' + (h.name || h.file.name)); x.onclick = () => { held = held.filter(k => k !== h); drawHeld() }
+    h.chip = el('span', 'file' + (h.name ? ' in' : ''), icon('file'), el('span', '', h.name || h.file.name), x); h.chip.style.setProperty('--sent', h.sent); return h.chip
+  }))
+  offer()
+}
+// One file: got straight away, so that the tap that shares it is the only one
+async function sheet(name) {
+  const f = files.find(x => x.name === name) || {name}, d = $('file-sheet'), get = $('file-get'), now = open = {name}
+  $('file-name').textContent = name; $('file-about').textContent = f.size ? size(f.size) + ', ' + ago(f.at) : ''; get.disabled = true; get.textContent = 'Getting it'; $('file-ask').hidden = f.reads === false
+  if (!d.open) d.showModal()
+  try {
+    const r = await fetch('/api/file?name=' + encodeURIComponent(name), {headers: {'X-Jarvis': '1'}})
+    if (!r.ok) throw new Error((await r.json()).error)
+    now.file = new File([await r.blob()], name, {type: r.headers.get('X-Kind') || ''})
+    if (open === now) { get.disabled = false; get.textContent = handheld && navigator.canShare?.({files: [now.file]}) ? 'Share or save' : 'Save' }
+  } catch (e) { if (open === now) { get.textContent = "Couldn't get it"; note(e.message || "The PC can't be reached.") } }
+}
+const handheld = matchMedia('(pointer: coarse)').matches
+$('file-get').onclick = async () => {
+  const f = open?.file; if (!f) return
+  if (handheld && navigator.canShare?.({files: [f]})) { try { await navigator.share({files: [f]}) } catch (e) { if (e.name !== 'AbortError') oops("That couldn't be shared.") } return }
+  const a = el('a'), url = URL.createObjectURL(f); a.href = url; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+$('file-shut').onclick = () => $('file-sheet').close()
+$('file-sheet').onclick = e => { if (e.target === $('file-sheet')) $('file-sheet').close() }
+$('file-sheet').onclose = () => { open = null; $('file-drop').textContent = 'Remove it from the PC' }
+$('file-ask').onclick = () => { held.push({file: {name: open.name}, name: open.name, sent: 1}); $('file-sheet').close(); show('talk'); drawHeld(); $('ask-text').focus() }
+$('file-drop').onclick = e => {
+  if (e.target.textContent !== 'Tap again to remove it') return e.target.textContent = 'Tap again to remove it'
+  const name = open.name; $('file-sheet').close()
+  api('files', {do: 'drop', name}).then(r => note(r.error || "It's in the PC's recycle bin.")).catch(e => oops(e.message)).finally(loadFiles)
+}
+$('clip').onclick = () => { attach = true; $('pick').click() }
+$('send-file').onclick = () => { attach = false; $('pick').click() }
+$('pick').onchange = () => { const list = [...$('pick').files]; $('pick').value = ''; take(list, attach) }
+addEventListener('paste', e => { const list = [...e.clipboardData?.files || []]; if (list.length) { e.preventDefault(); if (page !== 'talk') show('talk'); take(list, true) } })
+let over = 0
+const carries = e => [...e.dataTransfer?.types || []].includes('Files')
+addEventListener('dragenter', e => { if (carries(e)) { over++; document.body.classList.add('drop') } })
+addEventListener('dragleave', e => { if (carries(e) && --over <= 0) { over = 0; document.body.classList.remove('drop') } })
+addEventListener('dragover', e => { if (carries(e)) e.preventDefault() })
+addEventListener('drop', e => { if (!carries(e)) return; e.preventDefault(); over = 0; document.body.classList.remove('drop'); if (page !== 'talk') show('talk'); take([...e.dataTransfer.files], true) })
+
+// Reminders that come to this phone, and the ones he says when you come home, get up or go to bed
+function drawReminders(r) {
+  const x = (what, body) => { const b = el('button', 'x', icon('shut')); b.setAttribute('aria-label', 'Cancel: ' + what); b.onclick = () => api('reminders', {do: 'drop', ...body}).then(() => loadReminders()).catch(e => oops(e.message)); return b }
+  const rows = [...r.timed.map(t => { const d = new Date(t.at * 1e3), li = row(clock(d), t.what || 'Timer', days(d) ? dayName(d) : ''); li.append(x(t.what || 'timer', t)); return li }),
+    ...r.moments.map(m => { const li = el('li', '', el('span', 'what', el('span', '', m.what), el('span', 'soft', (m.when[0].toUpperCase() + m.when.slice(1)) + (m.kind === 'out' ? ', to this phone' : ', aloud')))); li.append(x(m.what, {at: m.at, kind: m.kind})); return li })]
+  for (const li of rows) li.classList.add('take')
+  $('reminding').hidden = !rows.length; put('reminders', ...rows)
+}
+const loadReminders = () => api('reminders').then(drawReminders)
+
+// Sessions that improve him or this app
+let carry = null, fixKey = ''
+const ENDS = {fixed: 'Done', new: 'Done', waiting: 'Waits for you at the PC', nothing: 'Nothing changed', failed: "Didn't work", stopped: 'Stopped'}
+function drawFixes(f) {
+  $('live').hidden = !f.now; $('improve').hidden = !!f.now
+  if (f.now) {
+    $('live-why').textContent = f.now.asked ? f.now.why : 'Looking after his code by itself'
+    const last = f.now.stage === 'checking' ? 'Checking the change before it goes in' : f.now.stage === 'starting' ? 'Making a copy of the code' : ''
+    put('live-steps', ...[...f.now.steps.slice(-5), last || (f.now.steps.length ? '' : 'Getting started')].filter(Boolean).map(t => el('li', '', t)))
+  }
+  const key = JSON.stringify(f.past); if (key === fixKey) return
+  fixKey = key
+  put('fixes', ...f.past.map(p => {
+    const lines = p.report.replace(/^NEW: /, '').split('\n'), d = el('details', 'after', el('summary', '', el('b', '', lines[0] || ENDS[p.result]), el('span', 'soft', ENDS[p.result] + ', ' + ago(new Date(p.at.replace(' ', 'T')) / 1e3))))
+    d.append(el('p', 'soft', p.asked ? 'You asked: ' + p.why : p.why), el('p', '', lines.slice(1).join('\n').trim() || lines[0]))
+    if (p.held) d.append(el('p', 'soft', 'Not in yet, because ' + p.held + '. Ask Claude on the PC to look at ' + p.branch + '.'))
+    const more = el('button', 'quiet', 'Ask it for more'); more.onclick = () => { carry = p.session; wishSays(lines[0]); $('wish').focus() }
+    d.append(more); return d
+  }))
+}
+const wishSays = about => { $('wish-say').textContent = about ? 'Carrying on from: ' + about : 'A Claude session changes the code in a copy, and only a change that passes its checks goes in. It can take up to an hour and uses your Claude plan. To send a screenshot with it, ask in Talk.' }
+wishSays()
+const loadFixes = () => api('fixes').then(drawFixes)
+$('improve').onsubmit = async e => {
+  e.preventDefault(); const words = $('wish').value.trim(); if (!words) return $('wish').focus()
+  try {
+    const r = await api('fix', {do: 'ask', words, session: carry}); if (r.error) throw new Error(r.error)
+    $('wish').value = ''; carry = null; wishSays(); eyes.feel('Excitement', 1500, hop); note("Started. An alert comes when it's done."); setTimeout(loadFixes, 400)
+  } catch (e) { oops(e.message) }
+}
+$('live-stop').onclick = () => api('fix', {do: 'stop'}).then(r => { note(r.error || 'Stopping it. Nothing will be changed.'); setTimeout(loadFixes, 1500) }).catch(e => oops(e.message))
+
+// Something to approve. Nothing is done without the tap, and the PC does each one once at most
+function drawCard(c) {
+  const dl = el('dl'), li = el('div', 'card' + (c.state === 'waiting' || c.state === 'doing' ? '' : ' over'), el('h3', '', c.title), dl)
+  for (const [k, v] of c.rows) k ? dl.append(el('dt', '', k), el('dd', '', v)) : dl.append(el('dd', 'wide', v))
+  li.append(...c.files.map(f => chip(f)))
+  if (c.state === 'waiting') {
+    const no = el('button', '', 'Not now'), yes = el('button', 'go', c.button)
+    no.onclick = () => tap(c.id, false, [no, yes]); yes.onclick = () => tap(c.id, true, [no, yes]); li.append(el('div', 'two', no, yes))
+  } else li.append(el('p', 'end' + (c.state === 'failed' ? ' bad' : ''), c.state === 'doing' ? 'Doing it' : c.said))
+  return li
+}
+async function tap(id, yes, buttons) {
+  for (const b of buttons) b.disabled = true
+  try {
+    const r = await api('act', {id, yes}); if (r.error) throw new Error(r.error)
+    if (!yes) return
+    eyes.keep('Focus')
+    for (let i = 0; i < 200; i++) {
+      await loadTalk()?.catch(() => {})
+      const c = cards.find(c => c.id === id)
+      if (c && c.state !== 'doing') { c.state === 'done' ? eyes.feel('Happiness', 1700, hop) : eyes.feel('Sadness', 2200, [0, 2]); break }
+      await new Promise(r => setTimeout(r, 1000))
+    }
+  } catch (e) { oops(e.message) } finally { eyes.keep(busy ? 'Skepticism' : null); loadTalk()?.catch(() => {}) }
+}
+
+// A message, with a button for each file it names
+function bubble(cls, text) {
+  const names = files.filter(f => text.includes(f.name)), said = text.split('\n').filter(line => !names.some(f => line === '[' + f.name + ']')).join('\n')
+  return el('div', 'said ' + cls, said, ...(names.length && said ? [el('br')] : []), ...names.slice(0, 6).map(f => chip(f)))
+}
+let cards = []
 function drawTalk(rows, waiting) {
-  const key = JSON.stringify([rows.length, rows.at(-1), waiting])
+  const key = JSON.stringify([rows.length, rows.at(-1), waiting, cards.map(c => c.id + c.state), files.length])
   if (key === lastTalk) return
   const was = lastTalk, low = $('main').scrollHeight - $('main').scrollTop - $('main').clientHeight < 80, thinking = !!$('talk').querySelector('.eyes')
   lastTalk = key
   const kids = []; let last = 0
-  for (const r of rows) {
+  const first = rows[0]?.at ?? 0
+  for (const r of [...rows.filter(r => r.you || !cards.some(c => c.said === r.he)), ...cards.filter(c => c.at >= first - 1).map(c => ({at: c.at + 1, card: c}))].sort((a, b) => a.at - b.at)) {
+    if (r.card) { kids.push(drawCard(r.card)); continue }
     if (r.at - last > 900) kids.push(el('p', 'stamp', dayName(new Date(r.at * 1e3)) + ' ' + clock(new Date(r.at * 1e3)) + (r.by === 'app' ? ', in the app' : '')))
     last = r.at
-    if (r.you) kids.push(el('div', 'said you', r.you))
-    kids.push(el('div', 'said he', r.he))
+    if (r.you) kids.push(bubble('you', r.you))
+    kids.push(bubble('he', r.he))
   }
   if (waiting) {
     const think = el('div', 'said he fresh', el('canvas', 'eyes'))
     think.setAttribute('role', 'img'); think.setAttribute('aria-label', 'Looking')
-    kids.push(el('div', 'said you fresh', waiting), think)
+    kids.push(bubble('you fresh', waiting), think)
   } else if (thinking && kids.length) kids.at(-1).classList.add('fresh')
   if (!kids.length) kids.push(el('p', 'empty', 'Ask him something below. What you say to him aloud shows up here too.'))
   put('talk', ...kids)
   if (!was || waiting || thinking || low) $('main').scrollTop = 1e9  // left alone while something further up is being read
 }
-const loadTalk = () => busy ? null : api('talk').then(r => drawTalk(r))
+const getTalk = async () => { const [rows, c, f] = await Promise.all([api('talk'), api('cards'), api('files')]); cards = c; files = f; offer(); return rows }
+const loadTalk = () => busy ? null : getTalk().then(r => busy || drawTalk(r))
 
-async function ask(text) {
+async function ask(text, sent = []) {
   if (busy) return
-  busy = true; eyes.keep('Skepticism'); $('ask').querySelector('button').disabled = true
+  busy = true; eyes.keep('Skepticism'); $('ask').querySelector('.go').disabled = true; drawHeld()
   try {
-    drawTalk(await api('talk'), text)
-    const got = await api('ask', {text})
+    drawTalk(await getTalk(), [text, ...sent.map(n => '[' + n + ']')].filter(Boolean).join('\n'))
+    const got = await api('ask', {text, files: sent})
     if (got.error) throw new Error(got.error)
     for (let i = 0; i < 180; i++) {
       await new Promise(r => setTimeout(r, 1500))
@@ -665,7 +990,7 @@ async function ask(text) {
       if (a.answer) { eyes.feel('Happiness', 1500); break }
     }
   } catch (e) { oops(e.message) }
-  busy = false; eyes.keep(watching ? 'Amazement' : null); $('ask').querySelector('button').disabled = false
+  busy = false; eyes.keep(watching ? 'Amazement' : null); $('ask').querySelector('.go').disabled = false; drawHeld()
   loadTalk()
 }
 
@@ -676,7 +1001,7 @@ async function drawAlerts() {
   const sub = await subscribed(), a = await api('alerts')
   if (sub && !a.phones) await api('alerts', {do: 'add', phone: sub.toJSON()})  // the PC lost its note of this phone
   $('alerts-on').setAttribute('aria-checked', !!sub); $('alerts-test').hidden = !sub
-  $('alerts-say').textContent = 'When he needs a hand, and a day and 3 hours before a deadline.' + (a.college_out ? ' Blackboard is signed out, so sign in at the PC or its deadlines will be missed.' : '')
+  $('alerts-say').textContent = 'When he needs a hand, when something new is due, and a day and 3 hours before a deadline.' + (a.college_out ? ' Blackboard is signed out, so sign in at the PC or its deadlines will be missed.' : '')
 }
 async function toggleAlerts() {
   try {
@@ -695,8 +1020,8 @@ async function toggleAlerts() {
 }
 
 const LOAD = {
-  today: () => Promise.all([$('date').textContent = new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long'}), api('plan').then(drawPlan), api('lists').then(drawLists), api('weather').then(w => $('weather').textContent = w.text)]),
-  talk: () => loadTalk(), skills: () => api('skills').then(drawSkills), robot: () => Promise.all([api('lists').then(drawLists), robot(), drawAlerts()]),
+  today: () => Promise.all([$('date').textContent = new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long'}), api('plan').then(drawPlan), api('lists').then(drawLists), api('weather').then(w => $('weather').textContent = w.text), loadReminders(), loadFiles()]),
+  talk: () => loadTalk(), skills: () => Promise.all([api('skills').then(drawSkills), loadFixes()]), robot: () => Promise.all([api('lists').then(drawLists), robot(), drawAlerts()]),
 }
 const load = () => Promise.resolve(LOAD[page]()).catch(() => {})
 const places = {}
@@ -731,11 +1056,23 @@ $('face').onclick = () => {
   eyes.feel('Surprise', 420); setTimeout(() => pokes.length < 4 && eyes.feel('Happiness', 1500, hop), 420)
 }
 new MutationObserver(eyes.go).observe($('top'), {attributes: true, attributeFilter: ['class']})
-new ResizeObserver(() => document.documentElement.style.setProperty('--dock', $('dock').offsetHeight + 'px')).observe($('dock'))
+new ResizeObserver(() => {
+  const m = $('main'), low = page === 'talk' && m.scrollHeight - m.scrollTop - m.clientHeight < 120
+  document.documentElement.style.setProperty('--dock', $('dock').offsetHeight + 'px'); if (low) m.scrollTop = 1e9
+}).observe($('dock'))
 document.addEventListener('touchstart', () => {}, {passive: true})  // without this an iPhone doesn't show buttons as pressed
 $('again').onclick = () => { $('again').disabled = true; api('plan?again=1').then(drawPlan).catch(e => oops(e.message)) }
 $('add').onsubmit = e => { e.preventDefault(); const t = $('add-text').value.trim(); if (t) { $('add-text').value = ''; eyes.feel('Neutral', 700, nod); change('add', 'to-do', t) } }
-$('ask').onsubmit = e => { e.preventDefault(); const t = $('ask-text').value.trim(); if (t && !busy) { $('ask-text').value = ''; ask(t) } }
+const fit = () => { const t = $('ask-text'); t.style.height = 'auto'; t.style.height = Math.max(50, t.scrollHeight + 2) + 'px'; offer() }
+$('ask').onsubmit = e => {
+  e.preventDefault(); const t = $('ask-text').value.trim(), sent = held.map(h => h.name)
+  if (!t && !sent.length || busy) return
+  if (sent.includes(null)) return note('Still sending the file. One moment.')
+  $('ask-text').value = ''; held = []; fit(); ask(t, sent)
+}
+$('ask-text').oninput = fit
+$('ask-text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit() } }
+put('quick', ...['What needs doing?', "What's on tomorrow?", 'Any emails to answer?', "What's due this week?", 'Plan my week'].map(t => { const b = el('button', '', t); b.type = 'button'; b.onclick = () => ask(t); return b }))
 $('home').onclick = () => api('home', {}).then(r => { eyes.feel(r.error ? 'Sadness' : 'Happiness', 1500); note(r.error || "He's been told. He finishes what he's doing first."); drawNow() }).catch(e => oops(e.message))
 $('alerts-on').onclick = toggleAlerts
 $('alerts-test').onclick = () => api('alerts', {do: 'test'}).then(r => note(r.error || 'Sent.')).catch(e => oops(e.message))
@@ -748,7 +1085,7 @@ function stretch() {
 }
 stretch(); addEventListener('resize', stretch); addEventListener('pageshow', stretch)
 // Nothing but main should ever scroll. The keyboard can leave the whole page pushed up
-addEventListener('scroll', () => { if (scrollY && !document.activeElement?.matches('input')) scrollTo(0, 0) })
+addEventListener('scroll', () => { if (scrollY && !document.activeElement?.matches('input,textarea')) scrollTo(0, 0) })
 addEventListener('focusout', () => setTimeout(() => dispatchEvent(new Event('scroll')), 60))
 
 navigator.serviceWorker?.addEventListener('message', e => e.data?.page && show(e.data.page))
@@ -762,8 +1099,11 @@ $('desk').onclick = e => {
 }
 setInterval(() => { if (!document.hidden && page === 'robot') robot() }, 1000)
 document.addEventListener('visibilitychange', () => { if (document.hidden) unwatch(); if (!document.hidden) { eyes.go(); drawNow(); load() } })
-setInterval(() => { if (!document.hidden) { drawNow(); if (page === 'talk') loadTalk()?.catch(() => {}) } }, 5000)
-drawNow(); show(location.hash === '#robot' ? 'robot' : 'today')
+setInterval(() => { if (!document.hidden) { drawNow(); if (page === 'talk') loadTalk()?.catch(() => {}); if (page === 'skills') loadFixes().catch(() => {}) } }, 5000)
+const straightToTalk = () => { if (location.hash === '#ask') { history.replaceState(null, '', '/'); show('talk'); $('ask-text').focus(); return true } }  // Ctrl+Alt+J on the laptop (laptop/)
+window.addEventListener('hashchange', straightToTalk)
+if (window.chrome?.webview) $('alerts-on').style.display = 'none'  // the laptop's own window can't take alerts. They go to the phone
+drawNow(); straightToTalk() || show(['robot', 'talk', 'skills'].find(p => location.hash === '#' + p) || 'today')
 }
 </script>
 </body>

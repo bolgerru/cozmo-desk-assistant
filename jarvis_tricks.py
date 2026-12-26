@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import cozmo_learn
+import jarvis_fix
 
 HERE = Path(__file__).resolve().parent
 TOLD = HERE / "tricks_told.json"  # when he was last asked, so "new" means new to the owner
@@ -22,6 +23,7 @@ WORDS = {"stack": "stacking blocks", "unstack": "taking a stack apart", "pick up
          "nudge": "nudging a block along", "peekaboo": "peekaboo", "guard": "guarding a block", "compare": "comparing two blocks", "build": "building a tower",
          "flip": "flipping a block over", "sneak": "sneaking up on a block", "patrol": "inspecting a block from all sides", "doughnut": "driving in circles", "eight": "driving a figure of eight",
          "sprint": "racing against the clock", "roll": "rolling a block"}
+NEWS = re.compile(r"\W*((hey|so|and) )?(what('s| is) new( with you)?|(is there )?anything new( with you)?|what can you do now)\W*", re.IGNORECASE)  # could mean messages too
 ASKED = re.compile(r"\b(what|which|any|tell me|show me|list)\b.*\b(tricks?|skills?|moves?)\b|\bwhat\b.*\b(have|did|'ve) you (just |been )?(learn(ed|t|ing)?|practi[sc](ed|ing)|got better at)\b"
                    r"|\b(learn(ed|t)?) (anything|something)( new)?\b|\bare you (getting|any) better\b|\bwhat are you (good|bad|best|worst) at\b", re.IGNORECASE)
 ONE = re.compile(r"\bhow (good|bad|well|often)\b.*\b(you|your)\b", re.IGNORECASE)
@@ -163,9 +165,13 @@ def hear(text: str, note: bool = True) -> str | None:
         for name, pattern in NAMES.items():
             if re.search(pattern, text, re.IGNORECASE):
                 return one(name, rows().get(name, []))
-    if not ASKED.search(text) or not re.search(r"\byou\b|\byour\b|\bnew (tricks?|skills?|moves?)\b", text, re.IGNORECASE) or re.search(r"\babout\b", text):
+    added = " ".join(jarvis_fix.news(told_when())[-3:])  # by a repair session on a quiet day
+    if NEWS.fullmatch(text):
+        if not added:
+            return None  # messages, more likely
+    elif not ASKED.search(text) or not re.search(r"\byou\b|\byour\b|\bnew (tricks?|skills?|moves?)\b", text, re.IGNORECASE) or re.search(r"\babout\b", text):
         return None
-    said = everything(told_when())
+    said = added or everything(told_when())
     if note:
         try:
             TOLD.write_text(json.dumps({"at": time.time()}), encoding="utf-8")

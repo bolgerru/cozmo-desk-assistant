@@ -102,7 +102,7 @@ class Rest:
 
     def hear(self, heard: str) -> tuple[str, str] | None:
         """What to do ("rest" or "wake") and what to say, or None if it was about something else."""
-        text, late = tidy(heard)
+        text, late = tidy(extras.quarters(heard))
         now = datetime.fromtimestamp(self.now())
         if re.fullmatch(MORN, text) or (self.kind and re.fullmatch(DONE, text)):
             hello = "Good morning." if now.hour < 12 and "morning" in text else ""

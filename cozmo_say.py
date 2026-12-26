@@ -166,6 +166,8 @@ def robot(allow_wheels: bool = False):
 
     Any wheel movement is stopped unless allow_wheels is set. Only cozmo_explore.py may set it.
     """
+    if os.environ.get("JARVIS_FIXING"):  # a repair session working on the code by itself (jarvis_fix.py)
+        raise pycozmo.exception.PyCozmoException("a repair session may not connect to him")
     cli = pycozmo.Client()
     cli.wheels_moved, stopped = False, [0.0]
 

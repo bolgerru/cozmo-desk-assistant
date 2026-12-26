@@ -80,6 +80,7 @@ class Sleeping:
 
     def __init__(self, cli):
         self.cli, self.thread, self.done, self.woke = cli, None, None, None
+        cli.sleeper = self  # so that he isn't given wide-open eyes while he's half asleep (cozmo_listen.say)
 
     def on(self) -> None:
         if self.thread:

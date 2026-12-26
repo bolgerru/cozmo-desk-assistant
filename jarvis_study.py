@@ -26,6 +26,9 @@ START = (rf"(?P<verb>(start|begin|do|set|run|let's( do| start| begin)?|help me( 
 STOP = rf"(stop|end|finish|cancel|quit|leave)( the| my| this)? ({KIND}( session| mode| timer| block)?|session)|(i'm|i am) (done|finished)( with)?( {KIND})|(i'm|i am) (done|finished) for (today|now)"
 LEFT = r".*\bhow (long|much( time)?|many minutes)\b.*\b(left|to go|remaining|(till|until|before) (the|my|a) (next )?(break|end))\b.*|when('s| is) (the|my) (next )?break"
 TOTAL = r"how (much|long|many (hours|minutes)) (have i|did i|i've|i have) (been )?(stud(y|ied|ying)|focus(ed|ing)?|work(ed|ing)?|revis(e|ed|ing)|done)( for)?( (?P<when>today|yesterday|this week|so far( today)?))?"
+SUBJECTS = r"what (have i|did i|i've) (been )?(stud(y|ied|ying)|focus(ed|ing)? on|work(ed|ing)? on|revis(e|ed|ing))( (?P<when>today|yesterday|this week|so far( today)?))?|(show me |what's |how's )?my stud(y|ying) (this week|so far)"
+LONG_FIRST = re.compile(rf"\b(?:an? )?(?P<n>(?:\d+|[a-z]+(?:[ -](?!an?\b)[a-z]+)?)[ -](?:minute|hour)s?)(?: long)? (?P<k>{KIND})( session| block| round| timer)?\b")  # "a 25 minute focus session"
+ROUNDS = re.compile(r"(?: with| of| for)? (?P<n>\d|one|two|three|four|five|six|seven|eight) (?:rounds?|pomodoros?|sessions?)\b")
 MORE = r"(another|one more)( one| round| session| block)?|(go |do that |do it )?again|same again"
 NOT_A_SUBJECT = {"now", "please", "today", "tonight", "a bit", "a while", "it", "this", "that", "me", "you", "hard", "time", "group", "room", "abroad"}
 
@@ -102,12 +105,14 @@ class Study:
 
     def hear(self, heard: str) -> tuple[str, str] | None:
         """What it means for him ("rest", "wake" or "wait", as in jarvis_rest.py) and what to say. None if it was about something else."""
-        text, _ = tidy(heard)
+        text, _ = tidy(extras.quarters(heard))
         if re.fullmatch(TOTAL, text):
             when = re.fullmatch(TOTAL, text)["when"] or "today"
             if "done" in text and not self.on and not self.done(self.midnight() - timedelta(days=7)):
                 return None  # "how much have I done" could be about anything
             return "wait", self.total(when)
+        if m := re.fullmatch(SUBJECTS, text):
+            return "wait", self.subjects("this week" if "this week" in text else m["when"] or "today")
         if self.on:
             if re.fullmatch(STOP, text):
                 self.stop()
@@ -119,7 +124,13 @@ class Study:
                 return "wait", f"{left} left of your break." if kind == "break" else f"{left} to go" + (", then a break." if len(self.plan) > 1 else ".")
         if self.last and not self.on and self.now() - self.since < AGAIN_S and re.fullmatch(MORE, text):
             return "rest", self.start(*self.last)
-        m = re.fullmatch(START, text)
+        text = LONG_FIRST.sub(lambda m: f"a {m['k']} session for {m['n'].replace('-', ' ')}", text)
+        text = re.sub(r"\b(\d|two|three|four|five|six|seven|eight) (?:pomodoros|rounds of (?:pomodoros?|study(?:ing)?|focus))\b", r"a pomodoro with \1 rounds", text)
+        rounds = ROUNDS.search(text)
+        if rounds and (m := re.fullmatch(START, bare := (text[:rounds.start()] + text[rounds.end():]).strip())):
+            text = bare
+        else:
+            rounds, m = None, re.fullmatch(START, text)
         if not m:
             return None
         got = extras.length(m["long"]) if m["long"] else None
@@ -133,6 +144,8 @@ class Study:
         what = "" if what in NOT_A_SUBJECT else re.sub(r"^my ", "", what)
         if len(what.split()) > 4 or not (got or m["mode"] or "pomodoro" in m["kind"] or (m["verb"] and re.match(r"start|begin|help me|let's|time to", m["verb"]))):
             return None  # "I'm studying" is only him saying so
+        if rounds:
+            return "rest", self.start(max(1, min(8, int(extras.number(rounds["n"])))), *((got[0], SHORT[1]) if got and 300 <= got[0] <= 5400 else SHORT), what)
         if not got:
             many = 4 if "pomodoro" in m["kind"] else 1
             return "rest", self.start(many, *SHORT, what)
@@ -142,6 +155,25 @@ class Study:
         if seconds < 75 * 60:
             return "rest", self.start(1, seconds, 0, what)
         return "rest", self.start(max(2, round((seconds + LONG[1]) / sum(LONG))), *LONG, what)
+
+    def subjects(self, when: str) -> str:
+        """The total, then how it was split up, the most first."""
+        start = self.midnight()
+        first, last = (start - timedelta(days=1), start) if when == "yesterday" else (start - timedelta(days=start.weekday()), None) if when == "this week" else (start, None)
+        spent = {}
+        try:
+            for line in self.log.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                if first.timestamp() <= row["at"] and (last is None or row["at"] < last.timestamp()):
+                    spent[row["what"]] = spent.get(row["what"], 0) + row["minutes"]
+        except (AttributeError, OSError, ValueError, KeyError):
+            pass
+        named = sorted(((m, w) for w, m in spent.items() if w), reverse=True)
+        said = [f"{extras.spoken_length(m * 60)} of {w}" for m, w in named[:4]]
+        rest = sum(spent.values()) - sum(m for m, _ in named[:4])
+        said += [f"{extras.spoken_length(rest * 60)} of other things" if named else ""] if rest else []
+        said = [s for s in said if s]
+        return self.total(when) + (f" {' and '.join([', '.join(said[:-1]), said[-1]] if len(said) > 1 else said)}." if said else "")
 
     def total(self, when: str) -> str:
         """How much he has done, in words."""

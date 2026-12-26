@@ -42,6 +42,7 @@ import pycozmo
 import sounddevice as sd
 from pycozmo import lights
 
+import cozmo_faces
 import cozmo_screen
 import jarvis_home
 import jarvis_spotify
@@ -54,15 +55,23 @@ from cozmo_say import Talk, make_speech, robot, speak, talking_lock
 from cozmo_test import on_cozmo_network
 import jarvis_extras as extras
 import jarvis_day
+import jarvis_done
 import jarvis_alarms
+import jarvis_leaving
+import jarvis_next
+import jarvis_nudge
 import jarvis_quick
+import jarvis_several
 import jarvis_talk
+import jarvis_undo
 import jarvis_welcome
 import jarvis_tricks
 from jarvis_volume import Volume
+from jarvis_when import When, aloud
 from jarvis_wake import DOUBT, SURE, Wake, after_name, called
 from jarvis_calendar import Coming
 from jarvis_notes import Notes
+from jarvis_repeat import Repeats
 from jarvis_rest import Rest
 from jarvis_study import Study
 from jarvis_ready import Ready, main_args, signed_out
@@ -116,10 +125,14 @@ You can look things up, read-only: Gmail, Google Calendar, WhatsApp and OWNER_CO
 - Before a reply to someone, read what they last said, and write it the way OWNER would.
 OWNER_NOTES- Restarting servers, pausing training, code and long pieces of writing are for the Jarvis chat in the Claude app: say so.
 - Timers and spoken reminders are handled before you see them. If one reaches you, it is for the calendar: propose create_event.
+  So are reminders for a moment and ones that repeat: "remind me when I get home to...", "when I go out", "when I get up", "before bed", "every weekday at nine".
+  You know when he comes, goes and gets up by his phone. If one of these reaches you, it wasn't understood: tell him the phrase.
+- "Find my phone", "send that to my phone", "I'm heading out" and "how much sleep will I get" are handled before you see them too.
 - Things he asked you to remember, and his lists, are given with his question. They are kept only here, not on his phone, so when
   he asks, say them aloud in full, health and family ones too. Use them when they help, and count the to-do list
   in "anything I need to do". They are saved and changed before you see them, by phrases like "remember that", "forget about",
   "add milk to my shopping list" and "take milk off my shopping list". If one reaches you, it wasn't understood: tell him the phrase.
+  Every few hours you also cross off his to-do list what an email or WhatsApp shows is done, and tell him. He can say "put it back" or "what did you cross off?".
 - Study sessions are the same: "help me focus for 50 minutes", "start a pomodoro", "stop studying", "how much have I studied today". You then keep
   quiet and call the breaks. Mention it when he says he has to study, but don't push it.
 - Give the gist, most important first, and say how many more there are. Other people may be in the room, so never
@@ -166,9 +179,12 @@ rest = Rest()  # "stay quiet for an hour", "good night". While it lasts he says 
 study = Study(rest)  # "help me focus for 50 minutes"
 timers = extras.Timers()  # set by voice, and spoken when they go off
 alarms = jarvis_alarms.Alarms()  # "wake me up at half ten"
+when = When()  # "remind me when I get home to..."
+repeats = Repeats()  # "remind me every day at nine to..."
 spoken_to = 0.0  # when somebody last spoke to him
 events = None  # calendar reminders, once a listener has asked due_now()
 notes = Notes()  # what he asked Jarvis to remember, and his lists
+Notes.studied = staticmethod(lambda when: study.total(when))  # for "what did I get done today?"
 last_said = ""  # for "say that again"
 on_face = None  # what Claude wants on his screen with this answer
 loudness = Volume()  # "louder", "volume 4"
@@ -485,6 +501,14 @@ def show(cli, image, seconds: float) -> None:
         cli.display_image(image)
 
 
+def expression(cli, text: str):
+    """The eyes that go with what he is about to say, or None to leave his screen alone: a countdown or a song is on it, he's half asleep, or he's out with nothing special to show."""
+    if not getattr(cli, "screen", None) or rest.kind == "night" or on_show() or getattr(getattr(cli, "sleeper", None), "woke", None):
+        return None
+    name = cozmo_faces.mood_of(text)
+    return None if name == "Neutral" and getattr(cli, "eyes", None) else cozmo_faces.still(name)
+
+
 def himself(heard: str) -> bool:
     """Whether this is his own voice coming back: much the same letters as what he has just said, as Whisper writes numbers its own way."""
     plain = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())
@@ -499,6 +523,7 @@ def say(cli, ears, text: str, card: dict | None = None) -> bool:
     """Speak. Raises Interrupted if he hears the wake phrase meanwhile. card: what to show on his face with it."""
     global last_said
     image = cozmo_screen.card(card) if card else None
+    look = None if image else expression(cli, text)
     print(f"Jarvis: {text}", flush=True)
     last_said = text
     jarvis_talk.said(text)
@@ -512,8 +537,8 @@ def say(cli, ears, text: str, card: dict | None = None) -> bool:
             print(f"Using his old voice, because the new one didn't work: {e}", flush=True)
             talk, seconds = None, make_speech(text, wav, lively=False)
         loading.stop()
-        if image:
-            show(cli, image, 90)
+        if image or look:
+            show(cli, image or look, 90)
         cli.set_all_backpack_lights(lights.green_light)  # talking
         ears.flush()
         cut_off = []
@@ -559,6 +584,8 @@ def say(cli, ears, text: str, card: dict | None = None) -> bool:
                 over.stop()
         if image:
             show(cli, image, 0.0 if cut_off else SHOW_S)
+        elif look:
+            show(cli, look, 0.0)
     if cut_off:
         raise Interrupted
     if not ok:
@@ -582,6 +609,8 @@ def confirm_and_do(cli, ears, whisper, claude: str, action: dict) -> str:
         return "I could not confirm that worked, so please check before trying again."
     if action["do"] == "whatsapp":
         return "It is drafted. Approve it in your own WhatsApp chat to send it."
+    if action["do"].endswith("_event") and events:
+        events.next_look = 0.0  # so "what's next?" and his reminders know of it at once
     return "Done."
 
 
@@ -608,10 +637,29 @@ def called_off(ears, thinking, seconds: float | None):
     return thinking.result()
 
 
+QUIET_S = 20  # "Hey Jarvis", and then "turn off the alarm" as a second go
+silenced = 0.0, ""  # when something ringing was last answered, and the timer's name if it was one
+UP = r"(?:good morning|i'm (?:up|awake)|i am (?:up|awake))"
+
+
+def only_quiet(question: str) -> str | None:
+    """Said to something that is ringing, or was a moment ago. "" if it only asks for quiet, what is left to answer if they said more, None if it's about something else.
+    "Turn off the alarm" went on as an order, and took off the next one, set in case this one was slept through."""
+    it = "|".join(["it", "that", "this", "the", "my", "one", "timer", "alarm", "reminder", "ringing", "beeping", "noise", "sound", *re.findall(r"\w+", silenced[1])])
+    off = rf"(?:(?:stop|cancel|end|turn|switch|shut|silence|dismiss)(?: off)?(?:\W+(?:{it})\b)*(?:\W+off)?)"
+    quiet = rf"(?:hey|jarvis|ok(?:ay)?|please|thanks|thank you|stop|quiet|enough|off|got it|shut up|be quiet|yes|yeah|alright|all right|and|now|can you|could you|that's (?:it|enough)|{off})"
+    if re.fullmatch(rf"\W*(?:{quiet}\b\W*)+", question, re.IGNORECASE):
+        return ""
+    if (m := re.fullmatch(rf"\W*(?:{quiet}\b\W*)*(?P<up>{UP})\b\W*(?:{quiet}\b\W*)*", question, re.IGNORECASE)) and re.search(rf"\b{off}\b", question, re.IGNORECASE):
+        return m["up"]
+    return None
+
+
 def answer_one(cli, ears, whisper, claude: str, history: deque, asked: deque, follow_up: bool) -> bool:
-    global last_heard, spoken_to, on_face
+    global last_heard, spoken_to, on_face, silenced
     last_heard, on_face = "", None
-    rang = alarms.ringing or timers.ringing
+    if rang := alarms.ringing or timers.ringing:
+        silenced = time.time(), "" if alarms.ringing or not timers.last else timers.last[0]
     alarms.answered()  # he was called, so whoever it was for is awake
     timers.answered()
     question = hear(ears, whisper, cli, (ASKED_S if WANTS_ANSWER.search(last_said) else FOLLOW_UP_S) if follow_up else NO_SPEECH_S)
@@ -621,16 +669,47 @@ def answer_one(cli, ears, whisper, claude: str, history: deque, asked: deque, fo
     if question and follow_up and whisper.began < 0.8 and himself(question):  # later than that it's the owner, saying what he was told to say
         print("(That was his own voice.)", flush=True)
         return False
+    question = jarvis_several.without_manners(SAID_A.sub(r"\1set \2", question)) if question else question
+    if question and re.search(r"\bgood morning\b|\bi'm (up|awake)\b|\bi am (up|awake)\b", question, re.IGNORECASE):
+        alarms.bed, alarms.bedded = None, 0.0
     last_heard = question or ""
     jarvis_talk.heard(question)
     if question:
         spoken_to = time.time()
     if question and re.fullmatch(r"\W*(hey|hi)?\W*jarvis\W*", question, re.IGNORECASE):
         return True  # called again out of habit, so keep listening
-    if question and rang and re.fullmatch(r"\W*((hey|jarvis|ok(ay)?|please|thanks|thank you|stop|quiet|enough|off|got it|shut up|that's (it|enough)|(turn|switch) (it|that) off"
-                                          r"|(stop|cancel|end) (it|that|the|my|timer|alarm|ringing|beeping|\W)+)\W*)+", question, re.IGNORECASE):
-        say(cli, ears, "Okay.")  # "stop" is for the alarm, not his wheels
-        return False
+    about_it = rang or time.time() - silenced[0] < QUIET_S and re.search(r"\b(?:alarm|timer|ringing|beeping|noise)\b", question or "", re.IGNORECASE)  # once it's over, "stop" is for his wheels again
+    if question and about_it and (left := only_quiet(question)) is not None:
+        silenced = 0.0, ""
+        if not left:
+            say(cli, ears, "Okay.")  # "stop" is for the alarm, not his wheels
+            return False
+        question = left
+    if question:
+        undo = undoing()
+        done = undo.hear(question)
+        if done:
+            history.append((time.monotonic(), question, done))
+            say(cli, ears, done)
+            return True
+        undo.mark()
+    done = question and (jarvis_several.hear(question, lambda part: one_of(part, battery)) or repeats.hear(question) or alarms.before(question, events, timers) or when.hear(question, on_phone()) or when.listed(question, timers.waiting, repeats.reminders())
+                         or jarvis_nudge.hear(question, last_said, notes, jarvis_home.ready(), on_phone())
+                         or jarvis_leaving.hear(question, events, when, notes))
+    if done:  # before his orders and alarms, as what they want reminding of can sound like one
+        history.append((time.monotonic(), question, done))
+        say(cli, ears, done)
+        return True
+    if question and (both := BED_AND.match(question) or AND_BED.match(question)):  # "good night, wake me at eight" was a timer for eight in the evening
+        first = jarvis_several.hear(both["what"], one_of) or alarms.hear(both["what"]) or repeats.hear(both["what"]) or when.hear(both["what"], on_phone()) or timers.hear(both["what"])
+        if first:
+            night = on_command("good night") if on_command else None
+            say(cli, ears, f"{first} {night or 'Good night.'}")
+            return False
+    if question and re.fullmatch(CANCEL_ALL, question, re.IGNORECASE):
+        done = cancel_reminders()
+        say(cli, ears, done)
+        return True
     order = on_command(question) if on_command and question else None
     if order:
         say(cli, ears, order)
@@ -655,7 +734,8 @@ def answer_one(cli, ears, whisper, claude: str, history: deque, asked: deque, fo
     if done:  # not part of the conversation
         say(cli, ears, done, cozmo_screen.glance(done))
         return True
-    done = alarms.hear(question) or timers.hear(question) or notes.hear(question) or jarvis_tricks.hear(question) or jarvis_quick.hear(question, battery)
+    done = alarms.hear(question) or timers.hear(question) or jarvis_done.hear(question, notes) or notes.hear(question) or jarvis_tricks.hear(question) or jarvis_quick.hear(question, battery) \
+        or jarvis_next.hear(question, events, jarvis_home.ready(), alarms=alarms.waiting)
     if done:
         history.append((time.monotonic(), question, done))
         say(cli, ears, done, cozmo_screen.glance(done))
@@ -837,13 +917,18 @@ def open_mic(audio: queue.Queue):
     return stream
 
 
+from_app, unheard = lambda: None, lambda: False  # cozmo_alive.py: an answer typed for in the app, to say aloud, and whether he's doing what it asked with nobody there
+
+
 def due_now() -> str | None:
     """What he should say without being asked: an alarm or a timer that has gone off, or something in the calendar about to start."""
     global events
     if events is None:
         events = Coming(find_claude)
+    notice()
+    typed = from_app()
     if study.on or not rest.resting():  # studying, he still wants to know what's in his calendar
-        text = alarms.due() or timers.due() or study.due() or events.due()
+        text = rung() or study.due() or events.due()
         about = jarvis_home.ready()
         if text and about.out():  # said all the same, in case it's only the phone that is away
             missed.setdefault(text, time.time())
@@ -851,11 +936,131 @@ def due_now() -> str | None:
         if gone and (lit or not hushed()):  # home late, the light has to be on first: a phone can drop out while its owner sleeps
             about.greeted()
             rang = [f"At {time.strftime('%H:%M', time.localtime(at))}: {t}" for t, at in missed.items() if not t.startswith("Heads up.")][-3:]
-            welcome.begin(gone, events, notes, rang, welcome_back())
-        return text or welcome.due()
+            remind = when.due("back") + when.due("out")
+            welcome.begin(gone, events, notes, rang, welcome_back(), remind)
+            when.said(remind)
+        if typed and not text:
+            jarvis_talk.told = typed  # the app has written it down already
+            return typed
+        return text or welcome.due() or (None if gone else promised())
     if jarvis_day.HOURS[0] <= time.localtime().tm_hour < jarvis_day.HOURS[1]:
         events.keep_up()  # says nothing, but has the day ready for "good morning"
-    return alarms.due() or timers.due()
+    return rung() or promised()
+
+
+sent = {}  # what went to the phone lately, and when, as a timer rings more than once
+
+
+def rung() -> str | None:
+    """An alarm or a timer that has gone off. With the owner out of the room it goes to their phone too, as nobody may hear him."""
+    text = (alarm := alarms.due()) or timers.due()
+    if text and jarvis_home.ready().out():
+        what, now = "Your alarm" if alarm else text, time.time()
+        if now - sent.get(what, 0) > 180:
+            jarvis_nudge.put("Alarm" if alarm else "Jarvis", f"It's {jarvis_day.at(datetime.fromtimestamp(now))}, and your alarm is ringing in the room." if alarm else text, "timer")
+        sent[what] = now
+    return text
+
+
+BED_AND = re.compile(r"\W*(?:(?:okay|ok|right|jarvis|well)\W+)*good ?night\W+(?:(?:jarvis|and|please|can you|could you|oh|but)\W+)*(?P<what>(?:wake me|set (?:an|my) alarm|remind me|get me up)\b.+)", re.IGNORECASE)
+AND_BED = re.compile(r"\W*(?P<what>(?:please )?(?:wake me|set (?:an|my) alarm|remind me|get me up)\b.+?)\W+(?:and )?(?:then )?good ?night(?:\W+jarvis)?\W*$", re.IGNORECASE)
+CANCEL_ALL = r"\W*(?:please |can you |could you )*(?:cancel|clear|delete|remove|forget) (?:all )?(?:of )?(?:my |the )?reminders\W*(?:please)?\W*"
+
+
+# "Set a timer" comes out of Whisper as "said a timer" (heard so on every pretend desk). Only at the start, and only with a timer or an alarm in the sentence
+SAID_A = re.compile(r"^(\W*(?:(?:hey|ok|okay|jarvis|please|and|can you|could you)\W+)*)(?:said|sat|sad|says|sets) (an?|another|my|the)\b(?=.*\b(?:timer|alarm)s?\b)", re.IGNORECASE)
+
+
+def one_of(part: str, battery: str = "") -> str | None:
+    """One of several things said in one sentence (jarvis_several.py), by the same rules and in the same order as when it's said alone."""
+    return repeats.hear(part) or alarms.before(part, events, timers) or when.hear(part, on_phone()) or when.listed(part, timers.waiting, repeats.reminders()) or alarms.hear(part) or timers.hear(part) \
+        or notes.hear(part) or jarvis_quick.hear(part, battery) or jarvis_next.hear(part, events, jarvis_home.ready(), alarms=alarms.waiting)
+
+
+def undoing() -> jarvis_undo.Undo:
+    """The one for the lists in use now."""
+    global undo
+    now = timers, alarms, when, repeats, notes
+    if undo is None or any(a is not b for a, b in zip(now, (undo.timers, undo.alarms, undo.when, undo.repeats, undo.notes))):
+        undo = jarvis_undo.Undo(*now)
+    return undo
+
+
+undo = None
+
+
+def cancel_reminders() -> str:
+    """Every reminder that comes once, whichever kind. The ones that repeat stay, as they're easily forgotten and hard to put back, and he says so."""
+    with timers.lock:
+        had = [w for w in timers.waiting if not extras.is_timer(w[1])]
+        timers.waiting = [w for w in timers.waiting if extras.is_timer(w[1])]
+        timers.save()
+    items = when.show()
+    when.said(items)
+    count, again = len(had) + len(items), [i for i in repeats.items if i["kind"] == "timer"]
+    stay = f" {len(again)} that repeat{'s' if len(again) == 1 else ''} {'is' if len(again) == 1 else 'are'} still on: say, stop reminding me about it, to end one." if again else ""
+    return (f"Cancelled {count} reminder{'' if count == 1 else 's'}." if count else "There were no reminders to cancel.") + stay
+
+
+noticed = {"trip": None, "out": None, "bed": None, "early": None, "next": 0.0}  # the last ones he has acted on
+BED = 22, 5  # the phone put on its charger between these hours is somebody going to bed
+BED_S = 180
+
+
+def notice() -> None:
+    """Whether the moment for a reminder has come: they're back, have gone out, or are off to bed. A phone can drop out while its owner sleeps, so by night nothing counts until they are up."""
+    about, now = jarvis_home.ready(), time.time()
+    if now < noticed["next"]:
+        return
+    noticed["next"] = now + 1
+    repeats.step(timers, alarms)
+    awake = rest.kind != "night" or jarvis_home.up()
+    if about.trip and about.trip != noticed["trip"]:
+        noticed["trip"] = about.trip
+        if awake:
+            when.arm("back", about.trip[1])
+    if about.here is False and about.since != noticed["out"]:
+        noticed["out"] = about.since
+        if awake:
+            when.arm("out", about.since)
+            if (due := when.due("out")) and on_phone():  # if it can't be reached, he says them when they're back
+                jarvis_nudge.put("Now you're out", aloud(due), "out")
+                when.said(due)
+    power, hour = jarvis_home.kept_power(), time.localtime(now).tm_hour
+    if power and power["plugged"] and power["at"] != noticed["bed"] and (hour >= BED[0] or hour < BED[1]):
+        noticed["bed"] = power["at"]
+        if now - power["at"] < BED_S and rest.kind != "night":
+            when.arm("bed", power["at"])
+            noticed["early"] = power["at"]
+
+
+def early_start() -> str:
+    """The phone has just gone on its charger for the night, something is on before eleven, and no alarm is set here. Said once, and only in a lit room with nobody asking for quiet."""
+    at, noticed["early"] = noticed["early"], None
+    if not at or rest.kind or not lit or time.time() - at > 2 * BED_S or jarvis_home.ready().here is False:
+        return ""
+    now, start = datetime.now(), jarvis_day.starts(events)
+    if not start or start.hour >= 11 or any(time.time() < w <= start.timestamp() for w in alarms.waiting):
+        return ""
+    title = next(t for w, t, _ in events.events if w == start.timestamp())
+    return f"{title} is at {jarvis_day.at(start)}{'' if start.date() == now.date() else ' tomorrow'}, and you have no alarm set here. Say, wake me at, and a time, if you want one."
+
+
+def promised() -> str | None:
+    """What they asked to be reminded of when they're back or off to bed, if that has come. Asked for, so he says it when told to be quiet too, but not once it's night."""
+    if rest.kind == "night" or not (lit or not hushed() or rest.kind):
+        return None
+    due = when.due("back") + when.due("bed") + ([] if jarvis_home.ready().here is False else when.due("out"))
+    when.said(due)
+    return " ".join(s for s in (aloud(due), early_start()) if s) or None
+
+
+def on_phone() -> bool:
+    """Whether alerts reach the owner's phone: it takes them, and the app is there to send them."""
+    try:
+        return jarvis_nudge.served() and bool(json.loads(jarvis_home.POWER.with_name("alerts.json").read_text(encoding="utf-8")).get("phones"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 missed = {}  # what he said while the owner was out, and when
@@ -887,25 +1092,35 @@ def unsaid(text: str) -> None:
         timers.again(text)
 
 
+def in_bed() -> bool:
+    """Whether they asked to be woken and that hasn't come yet: asleep, or having a nap. Being asked for it isn't somebody being up."""
+    power = jarvis_home.kept_power()
+    return alarms.in_bed(power["at"] if power and not power["plugged"] else 0.0)
+
+
 def hushed() -> bool:
     """Whether to say nothing of his own accord: told to be quiet, or out by himself in the morning before anybody has spoken to him, as the owner
     may still be asleep in the same room. Timers, reminders and answers are still spoken."""
-    return rest.resting() or time.localtime().tm_hour < jarvis_day.QUIET_UNTIL and time.time() - spoken_to > 6 * 3600 and not jarvis_day.greeted() \
+    return rest.resting() or in_bed() or time.localtime().tm_hour < jarvis_day.QUIET_UNTIL and (time.time() - spoken_to > 6 * 3600 or spoken_to <= alarms.bedded + 5) and not jarvis_day.greeted() \
         and not jarvis_home.up()
 
 
 def silent() -> bool:
     """No noises, remarks or "Got it", even about what he was sent out to do. JARVIS_QUIETLY=1 is for a nap the owner has said he may move in."""
-    return hushed() or bool(os.environ.get("JARVIS_QUIETLY"))
+    return hushed() or unheard() or bool(os.environ.get("JARVIS_QUIETLY"))
 
 
 def good_night(text: str) -> str:
-    """"Good night" gets the first thing in tomorrow's calendar too."""
+    """"Good night" gets the first thing in tomorrow's calendar too, what's due, whether an alarm is set for an early start, and what they wanted reminding of."""
     if rest.kind != "night" or not text.startswith("Good night."):
         return text
     if events:
         events.fresh(wait=5)
-    first = " ".join(s for s in (jarvis_day.tomorrow(events), alarms.soon()) if s)
+    now, start = datetime.now(), jarvis_day.starts(events)
+    alarm = alarms.soon() or ("I have no alarm set for you." if start and start.hour < jarvis_day.EARLY_H else "")
+    when.arm("bed")
+    first = " ".join(s for s in (jarvis_day.tomorrow(events), jarvis_day.deadlines(now), alarm, aloud(when.due("bed"))) if s)
+    when.said(when.due("bed"))
     return text.replace("Good night.", f"Good night. {first}", 1) if first else text
 
 
@@ -917,7 +1132,10 @@ def morning(heard: str, told: str | None) -> str | None:
         events.fresh(wait=8)
     jarvis_day.told()
     hello = "Good morning." if time.localtime().tm_hour < 12 else "Good afternoon."
-    return f"{told or hello} {jarvis_day.day(events, notes)}"
+    when.arm("up")
+    remind = when.due("up")
+    when.said(remind)
+    return f"{told or hello} {jarvis_day.day(events, notes, reminders=' '.join(s for s in (aloud(remind), alarms.still()) if s))}"
 
 
 def tell_due(ears) -> bool:

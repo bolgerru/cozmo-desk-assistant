@@ -12,7 +12,9 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
   You can talk over him, and carry on without saying his name again.
 - **Help.** Timers, alarms, lists, focus sessions, sums and the weather by fixed rules, with no AI. Anything else goes to Claude, which can look things up
   in mail, calendar and messages, read-only.
-- **Ask first.** Sending or changing anything is read back from the real details and needs a spoken yes. A hook then allows that one exact call, once.
+- **Remember.** "Remind me when I get home to...", "every weekday at nine", "wake me an hour before my first lecture", "move my alarm to 8", "I got the milk", "what's next?", "cancel that", and two orders in one sentence.
+- **Keep your deadlines.** Reads Blackboard three times a day through a read-only extension of your own, and lists what is due in the phone app.
+- **Ask first.** Sending or changing anything is read back from the real details and needs a spoken yes, or a tap on a card in the phone app. A hook then allows that one exact call, once.
 - **Get about.** Parks himself by reading the logo on his charger with his camera, and stays inside a fence worked out from your desk's measurements.
 - **Handle blocks.** Finds them by camera, lifts, stacks, unstacks, rolls and carries them, and does chin-ups on one.
 - **Spotify.** Play, pause, skip and "what's playing", with a playbar on his face. He is only a remote control.
@@ -24,6 +26,8 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
   through [Tailscale](https://tailscale.com), only by your own login: `tailscale serve --bg 47560`. Never use `tailscale funnel`, which is the open internet.
 - **Laptop program.** The same app in a small native window for Windows on ARM, in Rust ([laptop/INSTALL.md](laptop/INSTALL.md)): Ctrl+Alt+J from anywhere, files by drag and drop. Build it with `laptop/build.cmd`.
 - **Learn.** Keeps notes of what worked (speed, aim, how far his treads skid) and picks what works best.
+- **Mend himself.** `jarvis_fix.py` starts a Claude session on his own code when something goes wrong, in a separate copy with no web and none of your services. A change only counts once every program loads and the pretend
+  robot gets home. It uses your Claude plan: create a file called `fix.hold` to keep it from starting.
 
 ## Warning: he can fall off your desk
 
@@ -67,6 +71,7 @@ This runs the real driving code against a made-up robot and desk. It opens no co
 
 - The Claude that can read mail and messages has no web access and can't drive him. The one with the web gets only the words you spoke.
 - Moves come only from what the microphone heard or a button in the owner's phone app, never from a message, an email or a web page, and pass the fence checks whoever asked for them.
+- One thing happens without a yes: a to-do can be crossed off on the word of an email or message, and only if plain code finds the quoted proof in it. He tells you, and you can put it back.
 - The app's live camera keeps only the newest picture, in memory, while somebody is watching. His back lights turn red meanwhile.
 - Microphone sound is never saved. The words of what he answered are, on the PC only, for the phone app. Camera pictures go to Claude only when you ask something that needs them. Pictures for finding his way are kept on the PC.
 - If the program driving him dies, `cozmo_guard.py` stops his wheels. His own firmware takes about 5 seconds to notice.

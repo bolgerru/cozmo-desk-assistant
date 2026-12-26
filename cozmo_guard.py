@@ -9,6 +9,7 @@ He listens to nobody new until those 5 seconds are up, even on the same port (te
 everything it sends him, and the guard carries on in its place: it sends the last few messages again, in case one was lost, then "stop" as the next.
 """
 
+import math
 import socket
 import struct
 import subprocess
@@ -32,7 +33,7 @@ class Guard:
 
     def __init__(self):
         self.line, self.told, self.cli, self.lock = None, None, None, threading.Lock()
-        began, asked = time.monotonic(), False
+        began, asked = time.monotonic(), -math.inf
         while time.monotonic() - began < 12:
             try:
                 self.line = socket.create_connection(("127.0.0.1", PORT), timeout=0.5)
@@ -42,8 +43,9 @@ class Guard:
                     return
             except OSError:
                 self.line = None
-            if not asked:  # by way of a go-between that ends at once. As this program's own child it would be ended along with it
-                asked = True
+            if time.monotonic() - asked > 3:  # by way of a go-between that ends at once. As this program's own child it would be ended along with it.
+                # Again if need be: once the old guard was just ending itself, so the new one found the port taken and went
+                asked = time.monotonic()
                 launch("--start")
             time.sleep(0.1)
         print("(no guard to stop him if this program dies)", flush=True)

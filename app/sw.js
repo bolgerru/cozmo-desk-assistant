@@ -4,7 +4,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()))
 self.addEventListener('push', e => {
   let got = {}
   try { got = e.data.json() } catch {}
-  e.waitUntil(self.registration.showNotification(got.title || 'Jarvis', {body: got.words || '', icon: '/icon-192.png', data: {page: got.page === 'today' ? 'today' : 'robot'}}))
+  e.waitUntil(self.registration.showNotification(got.title || 'Jarvis', {body: got.words || '', icon: '/icon-192.png', data: {page: ['today', 'talk', 'skills'].includes(got.page) ? got.page : 'robot'}}))
 })
 self.addEventListener('notificationclick', e => {
   e.notification.close()

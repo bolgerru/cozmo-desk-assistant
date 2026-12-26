@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from jarvis_extras import is_timer
+
 WIDE, HIGH = 128, 64  # as it looks. Only every other row is sent
 HOLD_S = 1.5  # how long an expression stays before the countdown comes back
 ENDED_S = 8  # how long 0:00 blinks once a timer has gone off
@@ -193,7 +195,7 @@ def counting(timers=None, study=None, watch=None):
     """What picture() should draw now, or None if nothing is running. They are jarvis_extras.Timers, jarvis_study.Study and jarvis_quick.watch."""
     now = time.time()
     if timers:
-        due = next(((when, what) for when, what in list(timers.waiting) if not what or when - now < REMINDER_S), None)
+        due = next(((when, what) for when, what in list(timers.waiting) if is_timer(what) or when - now < REMINDER_S), None)
         if timers.ringing or timers.last and 0 <= now - timers.last[1] < ENDED_S:
             return ("0:00", 0.0) if int(now * 2) % 2 else ("",)
         if due:
@@ -215,14 +217,23 @@ class Screen:
     """Stands between everything that draws on his face and his face. rest: puts back what he shows otherwise."""
 
     def __init__(self, cli, what, rest=None):
-        self.what, self.draw, self.clear = what, cli.display_image, cli.clear_screen
-        self.rest = rest or cli.clear_screen
+        self.what, self.raw, self.wipe = what, cli.display_image, cli.clear_screen
+        self.shown = None  # the picture that's on it now, so cozmo_faces.py can tell whether that's still his eyes
+        self.rest = rest or self.clear
         self.cli, self.other, self.last, self.note = cli, 0.0, None, (None, 0.0)
         cli.display_image, cli.clear_screen = self.theirs, self.cleared
         cli.screen = self  # so that whoever answers him can use it
         self.done = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
+
+    def draw(self, image, duration=None) -> None:
+        self.shown = image
+        self.raw(image, duration)
+
+    def clear(self) -> None:
+        self.shown = None
+        self.wipe()
 
     def theirs(self, image, duration=None) -> None:
         """Somebody else is drawing."""
@@ -277,7 +288,7 @@ class Screen:
         self.done.set()
         self.cli.screen = None
         self.thread.join(1)
-        self.cli.display_image, self.cli.clear_screen = self.draw, self.clear
+        self.cli.display_image, self.cli.clear_screen = self.raw, self.wipe
 
 
 class Levels:

@@ -1,6 +1,6 @@
 """Says what's next in the owner's calendar 15 minutes before it starts (owner asked). Only while a listener is running.
 
-Every half hour a separate Claude run with one tool, list_events, looks up the next day. What gets said is made here from the calendar's
+Every half hour a separate Claude run with one tool, list_events, looks up today and tomorrow. What gets said is made here from the calendar's
 own answer, never from Claude's words, and event titles go nowhere but his voice. Invites the owner hasn't accepted are left out, so a
 stranger can't make Cozmo talk.
 
@@ -103,7 +103,8 @@ def read_events(out: str) -> list | None:
 def look_up(claude: str, since: float | None = None) -> list | None:
     now = datetime.now().astimezone()
     first = datetime.fromtimestamp(since).astimezone() if since else now
-    times = [t.isoformat(timespec="seconds") for t in (first, now + timedelta(days=1))]
+    last = (now + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)  # to the end of tomorrow, for "what's on tomorrow?" and good night
+    times = [t.isoformat(timespec="seconds") for t in (first, last)]
     prompt = f"Call list_events exactly once with startTime {times[0]} and endTime {times[1]}, and nothing else. Then reply only: done"
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
@@ -178,6 +179,6 @@ if __name__ == "__main__":
     if got is None:
         raise SystemExit("FAIL: the calendar couldn't be read.")
     timed = coming(got)
-    print(f"Read {len(got)} in the next day, {len(timed)} with a time to warn about.")
+    print(f"Read {len(got)} until the end of tomorrow, {len(timed)} with a time to warn about.")
     for when, title, _ in timed:
         print(f"  {datetime.fromtimestamp(when - BEFORE_S):%H:%M} he'd say: {title}")

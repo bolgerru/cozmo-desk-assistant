@@ -37,7 +37,8 @@ from cozmo_test import on_cozmo_network
 # Measure again if the charger, monitor or mouse pad moves.
 CHARGER_MOVED = -66  # mm nearer the front edge than when it was measured; below 0 is further back. The owner moved it on 
 CHARGER_LEFT = 15  # and mm to the owner's left
-FRONT_EDGE, RIGHT_EDGE = 409 - CHARGER_MOVED, 130 + CHARGER_LEFT
+# The right edge was 130 by the ruler, but he feels it 13 mm nearer: 126, 132, 134 and, less his slide, 134 (straight off his charger or a close look).
+FRONT_EDGE, RIGHT_EDGE = 409 - CHARGER_MOVED, 117 + CHARGER_LEFT
 MONITOR_OUT, MONITOR_LEFT = 170 - CHARGER_MOVED, 140 - CHARGER_LEFT  # its nearest corner. He must stay further out than this, or to the right of it
 MOUSE_PAD_LEFT = 345 - CHARGER_LEFT  # measured by the owner with a ruler
 LOGO_BEHIND = 85  # the logo is this far behind the charger's front
@@ -58,6 +59,10 @@ FENCE = [
 # The turning centre is worked out, not measured: with it in the middle, what his camera reads fits the ruler.
 REAR, NOSE, HALF_WIDTH = 45, 47, 30
 SENSOR_AHEAD = 70 - REAR
+# Turning on the spot, his treads skid and he slides a little, always the same way across the desk, whichever way he turns: mm out and mm to the owner's
+# right for each radian. Out is from 889 looks at the logo over four days, right from touching the edge 12 times between turns. Nobody has checked why:
+# the desk may slope a little. If he ends up elsewhere after turning, do the edge test again (feel_drift in cozmo_edges.py).
+SLIDE = 2.0, -2.3
 DRIVE_SCALE = 0.96  # he counted 310 mm when the owner's ruler said 297
 CAMERA_AHEAD = 18  # worked out the same way
 CLOSE_LOOK = 170  # his centre's distance from the logo for a careful look
@@ -68,7 +73,8 @@ FAR_TRUST = 0.25  # how much of a sideways correction to believe from further of
 STANDS = (122, 105, 140, 160, 92)  # mm from a block's side to his centre before driving in. Closer, he can't see it
 SLANTS = (0.0, 0.17, -0.17)  # radians either side of square that he may start from
 PARK_ASIDE = (0.0, 0.0, -5.0, 5.0)  # mm added to PARK_AIM for each try. The first has worked 38 times of 38; after two misses the same again is no use
-PARK_AIM = 9.0  # mm to the owner's right to aim when reversing in: he kept ending up a bit to their left. Was 5: all 9 failed
+PARK_AIM = 2.0  # mm to the owner's right to aim when reversing in. It was 9 until his map counted SLIDE: the half turn before it takes him 7 mm left, so this
+# is the same place. With 2 mm less, all 9 failed
 # tries swung the same way, +13 to +23 degrees, as when his back corner on the owner's left catches (r106 to r119)
 SINCE = ("net_turn", "all_turn", "turn_x", "turn_y", "drive_x", "drive_y", "driven", "vouched", "vouches")  # vouched: see check_marks() in block_play.py
 BEHIND_MM = 60  # keep his back this far from a drop, by the map
@@ -81,6 +87,8 @@ BLOCK_ROOM = -6.0  # and lining up on a block may use this much
 LAST_ROOM = -12.0  # turns may use this much of the 20 mm between the fence and the desk edges or monitor
 AVOID_MM = 70  # keep this far from anything he has bumped
 TURN_MM = 92  # and this far from a block to turn on the spot: his corners reach 56 mm and a block's 31
+KNOCK = 34  # from any part of him to the middle of a block: nearer than this, a corner of it may touch
+DRIVE_GAP = 39  # the same for planning a straight drive
 CURVE_GAP = 42  # in a curve, from any part of him to the middle of a block, whose corners are 31 mm out
 CHECK_EVERY = 3  # drives between looks at the logo
 DRIFT = 7  # mm of extra room to leave for each drive since the last look
@@ -193,12 +201,12 @@ def in_fence(x: float, y: float, walls=WALLS) -> bool:
     return inside
 
 
-body = {"holding": False}  # whether he is carrying a block, up in front of his nose
+body = {"holding": False, "stacks": ()}  # whether he is carrying a block, up in front of his nose, and where his stacks stand
 BLOCK_MM = 45
 CARRY = 92.0  # how high his lift goes with a block on it, in mm
 # With a block on his lift he's nose-heavy and turns about a point this much nearer his front, in mm, so turning round leaves him up to twice this from where his
-# treads say. From 15 lifts followed by a look at the logo: +36 mm after a half turn, +16 after a quarter, +7 after hardly any.
-NOSE_HEAVY = 19.0
+# treads say. From 15 lifts followed by a look at the logo: +36 mm after a half turn, +16 after a quarter, +7 after hardly any. SLIDE is 6 mm of that 36.
+NOSE_HEAVY = 16.0
 HELD_GAP = 20  # mm between a block he holds and the monitor, and more when he plans ahead
 
 
@@ -207,6 +215,42 @@ def body_gap(x: float, y: float, heading: float, block) -> float:
     dx, dy = block[0] - x, block[1] - y
     ahead, side = dx * math.cos(heading) + dy * math.sin(heading), abs(dy * math.cos(heading) - dx * math.sin(heading))
     return math.hypot(max(0.0, ahead - NOSE, -REAR - ahead), max(0.0, side - HALF_WIDTH))
+
+
+def reach_gap(x: float, y: float, heading: float, block) -> float:
+    """body_gap(), counting a block he holds too. It hangs 6 cm up, so it goes over a loose block but not over a stack."""
+    gap = body_gap(x, y, heading, block)
+    if body["holding"] and any(math.dist(block, s) < 45 for s in body["stacks"]):
+        dx, dy = block[0] - x, block[1] - y
+        ahead, side = dx * math.cos(heading) + dy * math.sin(heading), abs(dy * math.cos(heading) - dx * math.sin(heading))
+        gap = min(gap, math.hypot(max(0.0, ahead - NOSE - BLOCK_MM, NOSE - ahead), max(0.0, side - BLOCK_MM / 2)))
+    return gap
+
+
+def turn_knocks(x: float, y: float, heading: float, angle: float, blocks) -> bool:
+    """Whether turning on the spot by this much would bring any part of him against a block. With one on his lift he swings about a point nearer his front,
+    so his tail goes much wider: 16 of 17 knocks while carrying were turns (pretend/knock_check.py). Already close to one, he may turn
+    as long as he gets no closer."""
+    near = [(b, min(KNOCK, reach_gap(x, y, heading, b) - 2)) for b in blocks if math.dist((x, y), b) < 175]
+    steps = max(1, math.ceil(abs(angle) / math.radians(6)))
+    ways = [heading + angle * i / steps for i in range(1, steps + 1)] if near else ()
+    return any(reach_gap(*after_turn(x, y, heading, way), way, b) < least for way in ways for b, least in near)
+
+
+def drive_knocks(x: float, y: float, heading: float, tx: float, ty: float, blocks, least: float = DRIVE_GAP) -> bool:
+    """Whether he'd knock a block turning to a spot (the short way) and driving straight there. The turn itself moves him when he has one on his lift."""
+    way = math.atan2(ty - y, tx - x)
+    if turn_knocks(x, y, heading, wrap(way - heading), blocks):
+        return True
+    x, y = after_turn(x, y, heading, way)
+    far = math.dist((x, y), (tx, ty))
+    steps = max(1, math.ceil(far / 15))
+    for b in blocks:
+        if path_distance(x, y, tx, ty, *b) < 135:
+            room = min(least, reach_gap(x, y, way, b) - 1)
+            if any(reach_gap(x + (tx - x) * i / steps, y + (ty - y) * i / steps, way, b) < room for i in range(1, steps + 1)):
+                return True
+    return False
 
 
 def clear_of_things(x: float, y: float, c: float, s: float, margin: float = 0.0) -> bool:
@@ -274,8 +318,35 @@ def drop_ahead(x: float, y: float, heading: float) -> float:
     return max(0.0, min(front, (RIGHT_EDGE - ny) / s if s > 0.17 else math.inf))
 
 
+OVERRUN = 6  # mm his sensor is past an edge by the time he has stopped
+EDGE_FIXES = ("front",)  # the edges that may put his map right; meeting another ends the run. Add "right" once a ruler has settled RIGHT_EDGE (132 is where he felt it)
+EDGE_MOST = 90  # mm. Further out than this, meeting an edge doesn't tell him where he is
+
+
+def edge_met(x: float, y: float, heading: float) -> tuple[float, float] | None:
+    """His edge sensor has just met a drop: where he must really be, going by the nearest one the way he faces. Only the front and right edges are drops, and
+    each puts right one way only. None if it could be either, or he'd be too far out for it to mean anything (owner asked)."""
+    c, s = math.cos(heading), math.sin(heading)
+    found = []  # (how far on he'd have had to drive, where that puts him)
+    if c > 0.35:
+        out = FRONT_EDGE - REAR - (x + SENSOR_AHEAD * c) + OVERRUN * c
+        found.append((abs(out / c), abs(out), (x + out, y)))
+    if s > 0.35:
+        out = RIGHT_EDGE - (y + SENSOR_AHEAD * s) + OVERRUN * s
+        found.append((abs(out / s), abs(out), (x, y + out)))
+    found.sort()
+    if not found or found[0][1] > EDGE_MOST or (len(found) > 1 and found[1][0] - found[0][0] < 40):
+        return None
+    return found[0][2]
+
+
 def wrap(angle: float) -> float:
     return math.atan2(math.sin(angle), math.cos(angle))
+
+
+def turn_room() -> float:
+    """TURN_MM, or more with a block on his lift: his tail then reaches 71 mm from the point he turns about, not 56."""
+    return TURN_MM + (14 if body["holding"] else 0)
 
 
 def after_turn(x: float, y: float, before: float, after: float) -> tuple[float, float]:
@@ -338,6 +409,8 @@ def way_in(x: float, y: float, heading: float, face: tuple[float, float], way: f
                 continue
             if any(path_distance(ax, ay, tx, ty, *o) < min(space, math.dist((ax, ay), o) - 1) for o, space in keep):
                 return None
+            if turn_knocks(ax, ay, facing, wrap(aim - facing), others):
+                continue
             steps = int(far / 10) + 1
             if back and back_room(tx, ty, aim) < 0:
                 continue
@@ -374,7 +447,7 @@ def way_in(x: float, y: float, heading: float, face: tuple[float, float], way: f
     best, least = None, math.inf
     for tx, ty, a, extra in ends:
         got = drive(x, y, heading, tx, ty)
-        if got and got[1] + extra < least and plan_turn(tx, ty, got[0], a, room) is not None:
+        if got and got[1] + extra < least and plan_turn(tx, ty, got[0], a, room) is not None and not turn_knocks(tx, ty, got[0], wrap(a - got[0]), others):
             best, least = [(tx, ty, a)], got[1] + extra
     if best:
         return best
@@ -388,7 +461,8 @@ def way_in(x: float, y: float, heading: float, face: tuple[float, float], way: f
                 if first[1] + extra + math.hypot(tx - vx, ty - vy) >= least:
                     continue
                 then = drive(vx, vy, first[0], tx, ty)
-                if then and first[1] + then[1] + extra < least and plan_turn(tx, ty, then[0], a, room) is not None:
+                if (then and first[1] + then[1] + extra < least and plan_turn(tx, ty, then[0], a, room) is not None
+                        and not turn_knocks(tx, ty, then[0], wrap(a - then[0]), others)):
                     best, least = [(vx, vy, first[0]), (tx, ty, a)], first[1] + then[1] + extra
     return best
 
@@ -427,17 +501,15 @@ def views(x: float, y: float, heading: float, blocks):
         cost, facing = 0.0, heading
         if i:
             far = math.hypot(vx - x, vy - y)
-            if (far < 40 or not can_go(x, y, heading, vx, vy)
-                    or any(path_distance(x, y, vx, vy, *b) < min(AVOID_MM, math.dist((x, y), b) - 1) for b in blocks)):
+            if far < 40 or not can_go(x, y, heading, vx, vy) or drive_knocks(x, y, heading, vx, vy, blocks):
                 continue
             facing = math.atan2(vy - y, vx - x)
             cost = 2.0 + far / CRUISE + abs(wrap(facing - heading))
-        if any(math.dist((vx, vy), b) < TURN_MM for b in blocks):
-            cost += 5.0  # he'd clip a block with a corner as he turns there, so only if there's nowhere else
         for step in range(12):
             way = wrap(heading + step * math.pi / 6)
             if fits(vx, vy, way, PLAN_MARGIN, OPEN_WALLS) and plan_turn(vx, vy, facing, way) is not None:
-                yield cost + abs(wrap(way - facing)), vx, vy, way
+                # clipping a block with a corner as he turns there, only if there's nowhere else
+                yield cost + abs(wrap(way - facing)) + 5.0 * turn_knocks(vx, vy, facing, wrap(way - facing), blocks), vx, vy, way
 
 
 def next_view(x: float, y: float, heading: float, covered, blocks) -> tuple[float, float, float] | None:
@@ -513,6 +585,7 @@ class Desk:
         self.lost = False  # he turned out to be somewhere else, so where he put the blocks on his map is wrong too (r83)
         self.hints = []  # how far off, in degrees, the charger seemed to be in each picture too poor to be sure of
         self.unseen = 0  # drives since he last checked his place by the logo
+        self.edges = []  # when he met one inside the fence
         self.unsure = False  # he can't find the logo, so no reversing until he has
         self.slipped = False  # he has pushed against a block since he last saw the logo, so his wheels may have slipped
         self.busy = False  # on the ramp, where he mustn't stop to chat
@@ -551,6 +624,9 @@ class Desk:
         self.y += ahead * math.sin(middle)
         before, self.heading = self.heading, wrap(self.heading + turned * self.turn_scale)
         self.x, self.y = after_turn(self.x, self.y, before, self.heading)
+        if self.driver.moving not in ("forward", "back"):  # turning on the spot, or the last bit of it as he stops
+            self.x += SLIDE[0] * abs(turned)
+            self.y += SLIDE[1] * abs(turned)
         since = self.since  # what he has done since the last look at the logo, to find out why he drifts
         since["net_turn"] += turned
         since["all_turn"] += abs(turned)
@@ -580,12 +656,72 @@ class Desk:
 
     def in_the_way(self, distance: float) -> tuple[float, float] | None:
         """A block he'd hit by driving straight on this far."""
-        c, s = math.cos(self.heading), math.sin(self.heading)
-        for bx, by in list(self.blocks):
-            ahead = (bx - self.x) * c + (by - self.y) * s
-            if 0 < ahead < distance + NOSE + 30 and abs((bx - self.x) * s - (by - self.y) * c) < 55:
-                return bx, by
+        x, y, heading = self.x, self.y, self.heading
+        c, s = math.cos(heading), math.sin(heading)
+        steps = max(1, math.ceil(distance / 12))
+        for b in list(self.blocks):
+            if math.dist(b, (x, y)) > distance + 135:
+                continue
+            least = min(KNOCK, reach_gap(x, y, heading, b) - 2)  # beside him already, it's only in the way if he'd get closer
+            if any(reach_gap(x + distance * i / steps * c, y + distance * i / steps * s, heading, b) < least for i in range(1, steps + 1)):
+                return b
         return None
+
+    def turn_past(self, x: float, y: float, now: float, angle: float) -> float | None:
+        """A turn that would knock a block: the other way round to the same place, if that doesn't. None if neither will do."""
+        if not turn_knocks(x, y, now, angle, self.blocks):
+            return angle
+        other = angle - math.copysign(math.tau, angle)
+        steps = math.ceil(abs(other) / math.radians(5))
+        if abs(other) < math.radians(300) and not turn_knocks(x, y, now, other, self.blocks) and all(
+                fits(*after_turn(x, y, now, way := now + other * i / steps), way, 0.0, OPEN_WALLS) for i in range(steps + 1)):
+            return other
+        return None
+
+    def ease_clear(self, target: float) -> bool:
+        """A block is too near for him to turn to this way: straight back or forward a little first, to the nearest place where he can."""
+        x, y, heading = self.where()
+        c, s = math.cos(heading), math.sin(heading)
+        for far in range(10, 101, 10):
+            for sign in (-1, 1):
+                nx, ny = x + sign * far * c, y + sign * far * s
+                angle = plan_turn(nx, ny, heading, target, 0.0)
+                if angle is None or self.turn_past(nx, ny, heading, angle) is None or (sign < 0 and back_room(nx, ny, heading) < 10):
+                    continue
+                if not all(fits(x + sign * d * c, y + sign * d * s, heading, BLOCK_ROOM, OPEN_WALLS) for d in range(10, far + 1, 10)):
+                    continue
+                if any(reach_gap(x + sign * d * c, y + sign * d * s, heading, b) < min(KNOCK, reach_gap(x, y, heading, b) - 1)
+                       for d in range(10, far + 1, 10) for b in self.blocks):
+                    continue
+                self.say(f"  a block is too near to turn here, so {far} mm {'back' if sign < 0 else 'forward'} first")
+                why, _ = self.driver.travel("back" if sign < 0 else "forward", far, lambda: self.ok(LAST_ROOM), speed=SPEED)
+                time.sleep(0.3)
+                self.where()
+                return why == "done"
+        return False
+
+    def met_edge(self, gone: float, back: float = BACK_UP_MM) -> float:
+        """He has met an edge inside the fence, so his map is out. Take his place from the edge, back off as ever, and look at the logo next.
+        Ends the run if the edge doesn't settle it, or it's the third in five minutes. Returns how far he backed off."""
+        time.sleep(0.3)
+        self.driver.check()
+        x, y, heading = self.where()
+        real = edge_met(x, y, heading)
+        which = "front" if real and real[0] != x else "right"
+        if which not in EDGE_FIXES:
+            real = None
+        now = time.monotonic()
+        self.edges = [t for t in self.edges if now - t < 300] + [now]
+        if real:
+            self.x, self.y = real  # before backing off, as back_room() goes by it
+        _, back = self.driver.travel("back", min(back, gone))
+        if real is None or len(self.edges) > 2:
+            raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+        self.say(f"  that was the {which} edge, so he was {math.dist(real, (x, y)):.0f} mm nearer it than he thought. He's put that right")
+        if self.feed:
+            self.feed.put(fix=((x, y), real))
+        self.unseen, self.unsure = max(self.unseen, CHECK_EVERY), True  # reversing with more room until the logo says the same
+        return back
 
     def report(self, why: str) -> None:
         x, y, _ = self.where()
@@ -594,8 +730,8 @@ class Desk:
 
     def face(self, heading: float) -> None:
         self.off_charger()
-        again = 0
-        for _ in range(4):
+        again, eased = 0, False
+        for _ in range(5):
             x, y, now = self.where()
             if abs(wrap(heading - now)) < math.radians(2):
                 return
@@ -615,6 +751,13 @@ class Desk:
                     finally:
                         self.boxed = False
                 raise StopRun("there isn't room to turn here")
+            if abs(angle) > math.radians(12) and not self.parked:
+                past = self.turn_past(x, y, now, angle)
+                if past is None and not eased and not self.busy:  # busy with a block, it matters just where he stands
+                    eased = True
+                    if self.ease_clear(heading):
+                        continue
+                angle = angle if past is None else past
             if not self.driver.turn(angle / self.turn_scale, lambda: self.ok(LAST_ROOM)):
                 time.sleep(0.3)
                 self.driver.check()  # says so if he was picked up
@@ -709,7 +852,7 @@ class Desk:
                     for far in range(10, 121, 10):
                         nx, ny = x + sign * far * c, y + sign * far * s
                         if not fits(nx, ny, way, now, OPEN_WALLS) or any(
-                                math.dist((nx, ny), b) < min(88, math.dist((x, y), b) - 1) for b in self.blocks):
+                                math.dist((nx, ny), b) < min(turn_room() - 4, math.dist((x, y), b) - 1) for b in self.blocks):
                             break
                         cost = far + 1.2 * abs(degrees)
                         if cost < least and fits(nx, ny, way, spare, walls) and all(
@@ -771,8 +914,8 @@ class Desk:
 
     def way_round(self, x: float, y: float, heading: float, tx: float, ty: float) -> list[tuple[float, float]] | None:
         """Places to drive to in turn to get there: straight if he can, or by way of one other. None if neither fits."""
-        def clear(ax, ay, bx, by) -> bool:
-            return all(path_distance(ax, ay, bx, by, *b) > min(AVOID_MM, math.dist((ax, ay), b) - 1) for b in self.blocks)
+        def clear(ax, ay, facing, bx, by) -> bool:
+            return not drive_knocks(ax, ay, facing, bx, by, self.blocks)
 
         # Tucked in by the fence he may use a little of the gap beyond it to get out again.
         room = next((r for r in (PLAN_MARGIN, 0.0, BLOCK_ROOM, LAST_ROOM) if fits(x, y, heading, r, OPEN_WALLS)), LAST_ROOM)
@@ -785,25 +928,25 @@ class Desk:
     def open_way(self, x: float, y: float, heading: float, tx: float, ty: float, blocks) -> bool:
         """Whether he could really drive there, straight or by way of one other place, with these blocks about. way_round() also gives routes that squeeze
         past the fence, and those only get him out of a corner: his drives stop at the fence. By trusting one he shut himself in (a pretend outing)."""
-        def clear(ax, ay, bx, by) -> bool:
-            return all(path_distance(ax, ay, bx, by, *b) > min(AVOID_MM, math.dist((ax, ay), b) - 1) for b in blocks)
+        def clear(ax, ay, facing, bx, by) -> bool:
+            return not drive_knocks(ax, ay, facing, bx, by, blocks)
 
         for room in (PLAN_MARGIN, 0.0):
             way = self.way_with(room, clear, x, y, heading, tx, ty)
-            if way and all(clear(*a, *b) for a, b in zip([(x, y), *way], way)):
+            if way and clear(x, y, heading, *way[0]) and (len(way) == 1 or clear(*way[0], math.atan2(way[0][1] - y, way[0][0] - x), *way[1])):
                 return True
         return False
 
     def way_with(self, room, clear, x, y, heading, tx, ty) -> list[tuple[float, float]] | None:
         """way_round() with this much room needed on the first drive."""
-        if can_go(x, y, heading, tx, ty, room) and clear(x, y, tx, ty):
+        if can_go(x, y, heading, tx, ty, room) and clear(x, y, heading, tx, ty):
             return [(tx, ty)]
         best, least = None, math.inf
         for vx in range(20, FRONT_EDGE - REAR, 35):
             for vy in range(-270, RIGHT_EDGE, 35):
-                far = math.dist((x, y), (vx, vy)) + math.dist((vx, vy), (tx, ty)) + 200 * any(math.dist((vx, vy), b) < TURN_MM for b in self.blocks)
+                far, facing = math.dist((x, y), (vx, vy)) + math.dist((vx, vy), (tx, ty)), math.atan2(vy - y, vx - x)
                 if (math.dist((x, y), (vx, vy)) > 25 and far < least and can_go(x, y, heading, vx, vy, room)
-                        and can_go(vx, vy, math.atan2(vy - y, vx - x), tx, ty) and clear(x, y, vx, vy) and clear(vx, vy, tx, ty)):
+                        and can_go(vx, vy, facing, tx, ty) and clear(x, y, heading, vx, vy) and clear(vx, vy, facing, tx, ty)):
                     best, least = [(vx, vy), (tx, ty)], far
         return best or ([(tx, ty)] if can_go(x, y, heading, tx, ty, room) else None)
 
@@ -815,25 +958,30 @@ class Desk:
         room = next((r for r in (PLAN_MARGIN, 0.0) if fits(*start, r, OPEN_WALLS)), None)
         if room is None:  # over the line already, and only a careful straight drive gets him out of that
             return None
-        blocks = [(b, min(CURVE_GAP, body_gap(*start, b) - 1)) for b in self.blocks]  # his corners count too (a pretend push)
+        gap = CURVE_GAP + (6 if body["holding"] else 0)  # he holds his line less well with one up
+        blocks = [(b, min(gap, reach_gap(*start, b) - 1)) for b in self.blocks]  # his corners count too (a pretend push)
         behind = 60 if self.unsure else 10
 
         def clear(x, y, h) -> bool:
-            return fits(x, y, h, room, OPEN_WALLS) and all(body_gap(x, y, h, b) > far for b, far in blocks)
+            return fits(x, y, h, room, OPEN_WALLS) and all(reach_gap(x, y, h, b) > far for b, far in blocks)
 
         return cozmo_curves.plan(start, (tx, ty), facing, clear, self.driver.cruise, lambda x, y, h: back_room(x, y, h) > behind, grip=self.grip)
 
     def drive_curve(self, path) -> tuple[str, float]:
-        follower, known = cozmo_curves.Follower(path, self.driver.cruise, grip=self.grip), len(self.blocks)
+        follower, known = cozmo_curves.Follower(path, self.driver.cruise, grip=self.grip), list(self.blocks)
 
         def clear() -> bool:
             if not self.ok(0.0):
                 return False
-            if len(self.blocks) <= known:
-                return True
-            return all(math.dist(p[:2], b) > 70 for p in path.points[follower.at::3] for b in self.blocks[known:])  # one he has just spotted
+            here = self.where()
+            for b in list(self.blocks):  # with one up he strays further from the line he planned
+                gap = reach_gap(*here, b)
+                if gap < min(KNOCK - 1, nearest.setdefault(b, gap) - 2):
+                    return False
+            new = [b for b in self.blocks if all(math.dist(b, o) > 20 for o in known)]  # one he has just spotted, or that isn't where he thought
+            return all(reach_gap(*p[:3], b) > KNOCK for p in path.points[follower.at::3] for b in new)
 
-        began = time.monotonic()
+        began, nearest = time.monotonic(), {}
         why, gone = self.driver.curve(follower, self.where, clear)
         grip = follower.turned / follower.ordered if abs(follower.ordered) > 0.5 else None
         if grip and why == "done" and 0.15 < grip < 1.5:
@@ -856,10 +1004,8 @@ class Desk:
             why, gone = self.drive_curve(path)
             self.report(f"{why}, in a curve{' backwards' if path.back else ''}")
             if why == "edge":
-                time.sleep(0.3)
-                self.driver.check()
-                self.driver.travel("back", min(BACK_UP_MM, gone))
-                raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+                self.met_edge(gone)
+                return why
             time.sleep(0.15)
             if why == "done":
                 return why
@@ -887,8 +1033,17 @@ class Desk:
         if plan_turn(x, y, self.heading, math.atan2(ty - y, tx - x), LAST_ROOM) is None and self.make_room():
             x, y, _ = self.where()
         nose = NOSE_HEAVY if body["holding"] else 0.0  # he turns about a point this far ahead, so that's where to aim from
-        self.face(math.atan2(ty - y - nose * math.sin(self.heading), tx - x - nose * math.cos(self.heading)))
-        x, y, _ = self.where()
+        for _ in range(2):  # again if he had to move first, to have room to turn
+            aim = math.atan2(ty - y - nose * math.sin(self.heading), tx - x - nose * math.cos(self.heading))
+            angle = wrap(aim - self.heading)
+            if (body["holding"] or any(math.dist((x, y), b) < 130 for b in body["stacks"])) and abs(angle) > math.radians(12) and self.turn_past(
+                    x, y, self.heading, angle) is None and not self.ease_clear(aim):
+                self.say("  no room to turn without knocking a block")  # empty-handed he'd only nudge a loose one, which beats being stuck
+                return "block"
+            self.face(math.atan2(ty - y - nose * math.sin(self.heading), tx - x - nose * math.cos(self.heading)))
+            was, (x, y, _) = (x, y), self.where()
+            if math.dist(was, (x, y)) < 9 + 2 * nose:
+                break
         distance = math.hypot(tx - x, ty - y)
         if self.peek:
             self.peek(distance)  # a look for blocks first
@@ -909,10 +1064,8 @@ class Desk:
             why = "block"  # he has just spotted one
         self.report(why)
         if why == "edge":
-            time.sleep(0.3)
-            self.driver.check()
-            self.driver.travel("back", min(BACK_UP_MM, gone))
-            raise StopRun("he met an edge inside the fence, so he isn't where he thinks he is")
+            self.met_edge(gone)
+            return why
         if why == "bump":
             self.bumps.append((x + NOSE * math.cos(heading), y + NOSE * math.sin(heading)))
         if why in ("bump", "fence"):
@@ -971,7 +1124,8 @@ class Desk:
             if (plan_turn(tx, ty, way, back, room) is not None
                     and can_go(x, y, heading, tx, ty) and can_go(tx, ty, way, *self.hub)
                     and all(path_distance(x, y, tx, ty, *b) > AVOID_MM for b in self.bumps + self.blocks)
-                    and all(math.dist((tx, ty), b) > clear for b in self.blocks)):
+                    and all(math.dist((tx, ty), b) > clear + turn_room() - TURN_MM for b in self.blocks)
+                    and not drive_knocks(x, y, heading, tx, ty, self.blocks)):
                 best, best_gap, found = (tx, ty), gap, found + 1
                 if found >= 6:  # good enough, and keeps him a little unpredictable
                     break
@@ -986,7 +1140,7 @@ class Desk:
         return (plan_turn(tx, ty, way, back, PLAN_MARGIN + DRIFT * min(self.unseen, CHECK_EVERY - 1)) is not None
                 and can_go(x, y, heading, tx, ty) and can_go(tx, ty, way, *self.hub)
                 and all(path_distance(x, y, tx, ty, *b) > AVOID_MM for b in self.bumps + self.blocks)
-                and all(math.dist((tx, ty), b) > TURN_MM for b in self.blocks))
+                and all(math.dist((tx, ty), b) > turn_room() for b in self.blocks) and not drive_knocks(x, y, heading, tx, ty, self.blocks))
 
     def can_see(self, x: float, y: float) -> bool:
         """Whether the charger's logo should be in good view from here."""
@@ -1036,6 +1190,10 @@ class Desk:
         self.walls = OPEN_WALLS
         if look_first and not (self.straight_out and self.measured()):
             self.calibrate()
+
+    def may_be_out(self) -> float:
+        """How far out he could be by now, in mm. In his last 700 looks at the logo 98 in 100 were within this: he loses his place by turning, hardly by driving."""
+        return min(65.0, 35.0 + 3.0 * self.since["all_turn"])
 
     def measured(self) -> bool:
         """Whether he has measured his turning and how he sees the logo lately. Then he needn't spin before setting off."""
@@ -1184,7 +1342,7 @@ class Desk:
         with open(PICTURES / "drift.jsonl", "a", encoding="utf-8") as log:
             seen_side = -across * math.cos(turned) - ahead * math.sin(turned)
             log.write(json.dumps(dict(at=time.time(), ahead=seen[0], across=across, turned=seen[2], near_turn=self.near_turn,
-                                      thought=[x, y, thought], seen_side=seen_side, now=[new_x, side, heading], **self.since)) + "\n")
+                                      thought=[x, y, thought], seen_side=seen_side, now=[new_x, side, heading], slide=SLIDE, **self.since)) + "\n")
         self.lost = self.lost or math.hypot(new_x - x, side - y) > 45 or abs(twist) > math.radians(15)
         self.set_pace((math.hypot(new_x - x, side - y), twist))
         self.since = dict.fromkeys(SINCE, 0.0)
@@ -1193,7 +1351,7 @@ class Desk:
         if abs(self.home_x - LOGO_BEHIND - REAR) > 25 or math.hypot(new_x - x, side - y) > 100 or abs(twist) > math.radians(max_twist):
             raise StopRun("what he sees doesn't fit where he should be")
         self.x, self.y, self.heading = new_x, side, heading
-        self.slipped = False
+        self.slipped = self.unsure = False
         if self.feed:
             self.feed.put(fix=((x, y), (new_x, side)))
         return twist
@@ -1469,7 +1627,7 @@ class Desk:
             furthest, nearest = max(45, 5 * int((ahead - 126) / 5)), 45
         for x in range(int(furthest), nearest - 1, -5):
             if (all(plan_turn(x, y, 0.0, math.radians(a), 0.0) is not None for a in (90, -90, 180))
-                    and all(math.dist((x, y), b) >= 88 for b in blocks)  # his nose and a corner of the block, turning
+                    and all(math.dist((x, y), b) >= turn_room() - 4 for b in blocks)  # his nose and a corner of the block, turning
                     and all(by >= 62 or by <= -62 for bx, by in blocks if bx < x)):  # and his way back in is clear
                 return float(x), y
         return None
