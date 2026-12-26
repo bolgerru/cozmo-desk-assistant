@@ -40,6 +40,28 @@ QUESTION = re.compile(r"\W*(what|who|whose|when(?! (you|he|it|they|that|those|th
 # About his screen, which the Claude that answers him draws on. This one took "draw a boat on your face" for a wiggle
 ON_SCREEN = re.compile(r"\b(draw|sketch)\b|\b(show|write|put|display|spell)\b.*\b(faces?|screen|display|smiley|picture|word|name)\b", re.IGNORECASE)
 
+# Exercises asked for by name, done at once and by rule: the small Claude took "do some chin-ups" for picking a block up.
+EXERCISES = (
+    ("chinups", "chin-ups", r"(chin|pull|chen|gin) ?ups?"),
+    ("weights", "weights", r"weights?|weight ?lift(ing|s)?|lift(ing)? (some |your )?weights|curls"),
+    ("sprint", "a sprint", r"sprints?"),
+    ("doughnut", "a doughnut", r"(doughnut|donut)s?"),
+    ("eight", "a figure of eight", r"figures? (of )?(eights?|8s?)"),
+)
+ASKED = (r"(((can|could|will|would) you|please|okay|ok|now|and|then|go on|let's|let me see|show me|jarvis|hey|go) )*"
+         r"((do|try|start|doing|go|have|give me) )?((and|do|a go at|on with) )?((another|some more|some|more|a few|few|a|an|your|the|\d+|two|three|five|ten|set of|couple of) )*"
+         r"({})( (again|please|now|for me|for us|jarvis|then|thanks|exercises?|on (the |a )?(block|cube)))*")
+
+
+def exercise(heard: str) -> dict | None:
+    """The plan for "do some chin-ups" and the like. Only short, direct ones: "don't do chin-ups" and "how many chin-ups" aren't."""
+    text = " ".join(re.findall(r"[a-z0-9']+", heard.lower().replace("\u2019", "'")))
+    for game, said, words in EXERCISES:
+        if re.fullmatch(ASKED.format(words), text):
+            return {"moves": [{"do": "play", "game": game}], "say": f"Okay, {said}."}
+    return None
+
+
 SYSTEM = fill("""You turn what OWNER says to Cozmo, his small desk robot, into moves. Reply with JSON only, no other words.
 
 If it isn't asking Cozmo himself to move or do something physical (a question, a chat, email, calendar, messages, a
@@ -70,7 +92,7 @@ so don't add pick_up
 {"do":"play"} play a game by himself with a spare block. If OWNER names one, add "game": peekaboo, sneak (creep up on it),
 patrol (circle round it), guard, compare (look from one block to the other and pick one), nudge, weights (lift it up and down), chinups (hang on to it and pull his own front up), deliver
 (carry it somewhere), flip, build (stack two loose blocks), doughnut (drive in a circle), eight (a figure of eight) or
-sprint (race there and back against his own record)
+sprint (race there and back against his own record). "Do some chin-ups", "do your weights" and the like are always play with that game, never pick_up
 The blocks are numbered 1 to 3. If OWNER names one, add "block":n to find_block, pick_up, roll_block or stack (for stack it's the
 one underneath). To put block 1 on block 2: {"do":"pick_up","block":1}, {"do":"stack","block":2}. Leave "block" out otherwise.
 He finds blocks by himself, so never add go before pick_up, stack or roll_block.
@@ -99,6 +121,10 @@ class Interpreter:
         """The checked plan for what was heard, or None if it isn't an order."""
         if QUESTION.match(heard) or ON_SCREEN.search(heard):
             return None
+        plan = exercise(heard)
+        if plan:
+            self.recent.append((time.monotonic(), heard, plan))
+            return plan
         while self.recent and time.monotonic() - self.recent[0][0] > MEMORY_S:
             self.recent.popleft()
         past = "".join(f"Earlier he said: {h}\nYou replied: {json.dumps(p)}\n" for _, h, p in self.recent)

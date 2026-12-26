@@ -17,7 +17,7 @@ import numpy as np
 import pycozmo
 from PIL import Image, ImageDraw, ImageFont
 
-from block_finder import find_blocks
+from block_finder import block_not_logo, find_blocks
 from charger_logo import find_logo, locate
 from cozmo_say import robot, talking_lock
 from cozmo_test import on_cozmo_network
@@ -67,10 +67,19 @@ def find_marker(gray: np.ndarray, matrix: np.ndarray, detector) -> tuple[float, 
     return float(place[2, 0]), float(place[0, 0]), math.degrees(math.atan2(facing[0], -facing[2]))
 
 
-def find_charger(gray: np.ndarray, matrix: np.ndarray, _=None) -> tuple[float, float, float] | None:
-    """The same three numbers, from the logo on the charger."""
+SAME_MM = 15  # two readings of the logo this near each other are of the same thing
+
+
+def find_charger(gray: np.ndarray, matrix: np.ndarray, _=None, before: tuple | None = None) -> tuple[float, float, float] | None:
+    """The same three numbers, from the logo on the charger. before: what the last picture gave, if he has been still since."""
     found = find_logo(gray)
     if found is None:
+        return None
+    if before:
+        place = locate(found[0], matrix)
+        if math.dist(place[:2], before[:2]) < SAME_MM:
+            return place  # the same thing as last time, and that was no block. Checking again takes as long as finding it
+    if block_not_logo(gray, found[0]):  # with a block in front of his charger he thought he was 10 cm from where he was
         return None
     middle = found[0].mean(axis=0)
     for block in find_blocks(gray, matrix):  # a block's symbol looks a bit like it
@@ -139,7 +148,7 @@ class Eyes:
                     self.latest, start = None, time.monotonic()
                 continue
             pictures += 1
-            found = find_charger(gray, self.matrix)
+            found = find_charger(gray, self.matrix, before=readings[-1] if readings else None)
             if found:
                 readings.append(found)
         self.looks += 1
