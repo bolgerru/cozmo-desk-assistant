@@ -119,8 +119,9 @@ home = None
 def ready() -> Home:
     """Started the first time something asks, never by importing this."""
     global home
-    if home is None:
-        home = Home()
+    if home is None or home.device_id is None and SAVED.exists():  # paired since he was started
+        was, home = home, Home()
+        home.may_look = was.may_look if was else home.may_look
     return home
 
 
