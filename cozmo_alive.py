@@ -144,6 +144,8 @@ class Orders:
         self.place = "Cozmo is parked on his charger."
         self.ai = Interpreter()
 
+    told_stay = False  # whether he was told to stay put in so many words, not just waiting a moment after a job
+
     def think(self, claude: str, heard: str) -> dict | None:
         return self.ai.plan(claude, heard, self.place() if callable(self.place) else self.place)
 
@@ -206,6 +208,7 @@ class Orders:
             self.wish = None
             return "I'm already out. Keep up."
         self.wish = {"home": "home", "stay": "stay", "look": "look"}.get(order)
+        self.told_stay = order == "stay"
         return {"home": "Fine. Heading home.", "stay": "Staying put.", "look": "Eyes on you.", "carry on": "Off I go, then."}[order]
 
 
@@ -508,14 +511,18 @@ class Character(Moods, BlockGames):
         while orders.wish == wish and wish in ("stay", "look") and not orders.plan:
             time.sleep(0.05)
             self.desk.driver.check()  # picked up, or out of battery
+            if HOME_FILE.exists():
+                return  # talk_and_obey() sees to it
             if follower.trouble:
                 raise follower.trouble
             text = listen.due_now()
             if text:
                 listen.say(self.cli, self.ears, text)
             if self.ears.wake_waiting(listen.WAKE_THRESHOLD):
-                self.hold = STAY_MINUTES * 60 if wish == "stay" else self.hold
+                orders.told_stay = False
                 self.answer()
+                if orders.told_stay:  # a question isn't an order to stay: after "what song is playing?" he stood still for 5 minutes
+                    self.hold = STAY_MINUTES * 60
                 start = time.monotonic()
             elif key() == "h":
                 orders.wish = "home"
@@ -1037,7 +1044,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
     battery_log = threading.Event()
     threading.Thread(target=log_battery, args=(cli, desk.driver, battery_log), daemon=True).start()
     listen.doing = DOING
-    listen.jarvis_home.ready().may_look = lambda: orders.where == "out" and not me.handling and not me.talking  # they may well come home while he's out
+    listen.jarvis_home.ready().may_look = lambda: orders.where == "out" and not me.talking  # they may well come home while he's out
     orders.where, orders.wish = "out", None
     orders.finding = lambda: "" if me.ready and not desk.seeking or not (at or desk.seeking) else \
         "I can't see my charger, because a block is in front of it." if desk.hidden() else "I can't see my charger just now."

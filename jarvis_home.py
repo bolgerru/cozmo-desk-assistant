@@ -4,8 +4,8 @@ The phone is paired with this PC once, in Windows' own settings, and its Bluetoo
 services afresh, which only works if it is near. Nothing is sent to the phone or shown on it, and it needs no app. Range is about 10 m and less through
 walls, so this means "in or near the room", not "somewhere in the house".
 
-This PC's Bluetooth shares its chip and radio band with Cozmo's Wi-Fi, so it never looks while he talks or handles a block. Parked or driving about is
-fine: five looks while he drove cost him no contact.
+This PC's Bluetooth shares its chip and radio band with Cozmo's Wi-Fi, so it never looks while he talks. The rest of the time is fine: looking every
+3 s for 2 minutes, while he drove and turned a block, cost him no contact. Downstairs is out of range.
 Only how things are now is kept, in memory. No record of comings and goings is written anywhere.
 
 Set up:  .venv\\Scripts\\python.exe jarvis_home.py --find     (looks for a paired phone, tries it, and remembers it in phone.json)
@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 SAVED = Path(__file__).with_name("phone.json")
-NEAR_S, GONE_S = 120, 60  # how often to look while it's here, and while it's away, when coming back should be noticed soon
+NEAR_S, GONE_S = 60, 20  # how often to look while it's here, and while it's away, when coming back should be noticed soon
 MISSES = 3  # in a row before it counts as gone: a phone asleep in a pocket misses one now and then
 AWAY_S = 20 * 60  # away for at least this long before coming back is worth anything
 
@@ -34,9 +34,11 @@ async def near(device_id: str) -> bool:
         return False
     try:
         got = await device.get_rfcomm_services_async(BluetoothCacheMode.UNCACHED)
-        for service in got.services:
+        found = list(got.services)
+        for service in found:
             service.close()
-        return got.error == BluetoothError.SUCCESS
+        # With the phone out of reach Windows gives up after 5 s and still says "success", with nothing in the list (the owner went downstairs)
+        return got.error == BluetoothError.SUCCESS and bool(found)
     finally:
         device.close()
 
