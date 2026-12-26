@@ -518,6 +518,8 @@ class Character(Moods, BlockGames):
             text = listen.due_now()
             if text:
                 listen.say(self.cli, self.ears, text)
+                if listen.asks(text, self.brain[3]):
+                    self.answer(follow_up=True)
             if self.ears.wake_waiting(listen.WAKE_THRESHOLD):
                 orders.told_stay = False
                 self.answer()
@@ -975,7 +977,13 @@ class Character(Moods, BlockGames):
             self.desk.say(text)
             with self.watching():
                 listen.say(self.cli, self.ears, text)
+                asked = listen.asks(text, self.brain[3])
+                if asked:
+                    self.answer(follow_up=True)
             self.settle()
+            if asked and (orders.plan or orders.wish):  # the answer was an order
+                self.answered = True
+                self.talk()
 
     def look_about(self) -> None:
         self.face("Surprise")
@@ -1332,6 +1340,13 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
                 listen.say(cli, ears, text)
                 cli.set_backpack_lights_off()
                 ears.flush()
+                if listen.asks(text, brain[3]):
+                    listen.converse(cli, *brain, follow_up=True)
+                    ears.flush()
+                    if orders.wish == "out":
+                        return True
+                    was_resting = listen.rest.resting()
+                    heard[0] = time.monotonic()
             elif ears.wake_waiting(listen.WAKE_THRESHOLD):
                 sleeping.off()
                 listen.converse(cli, *brain)
@@ -1350,11 +1365,17 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
             if text:
                 listen.unsaid(text)
             raise
+        if listen.jarvis_home.just_up():
+            print("The phone came off its charger, so the owner is up.", flush=True)
+            if listen.rest.kind == "night":  # the same as "good morning", but nothing is said: they haven't spoken to him
+                listen.rest.hear("good morning")
+                was_resting = listen.rest.resting()
         if time.monotonic() > next_look:
             next_look = time.monotonic() + (LOOK_EVERY_S if listen.rest.kind == "night" or all_day else 60)
             seen = light.look()
             if seen:
                 bright = bright + 1 if seen[0] > LIGHT else 0
+                listen.lit = seen[0] > LIGHT
                 if seen[0] < DARK:  # said in the small hours, "good night" still counted as somebody being up when the sun rose
                     listen.spoken_to = 0.0
                 if listen.rest.see(*seen):

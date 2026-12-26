@@ -57,6 +57,7 @@ import jarvis_day
 import jarvis_alarms
 import jarvis_quick
 import jarvis_talk
+import jarvis_welcome
 import jarvis_tricks
 from jarvis_volume import Volume
 from jarvis_wake import DOUBT, SURE, Wake, after_name, called
@@ -846,17 +847,32 @@ def due_now() -> str | None:
         about = jarvis_home.ready()
         if text and about.out():  # said all the same, in case it's only the phone that is away
             missed.setdefault(text, time.time())
-        return text or (welcome_back() if about.came_back() and not hushed() else None)
+        gone = about.came_back()
+        if gone and (lit or not hushed()):  # home late, the light has to be on first: a phone can drop out while its owner sleeps
+            about.greeted()
+            rang = [f"At {time.strftime('%H:%M', time.localtime(at))}: {t}" for t, at in missed.items() if not t.startswith("Heads up.")][-3:]
+            welcome.begin(gone, events, notes, rang, welcome_back())
+        return text or welcome.due()
     if jarvis_day.HOURS[0] <= time.localtime().tm_hour < jarvis_day.HOURS[1]:
         events.keep_up()  # says nothing, but has the day ready for "good morning"
     return alarms.due() or timers.due()
 
 
 missed = {}  # what he said while the owner was out, and when
+welcome = jarvis_welcome.Welcome(lambda: find_claude())
+lit = False  # whether the light was on in the room when he last looked. cozmo_alive.py keeps it
+
+
+def asks(text: str, history: deque) -> bool:
+    """Whether he has just asked the owner something of his own accord ("how was the exam?"), so that he listens for the answer without being called."""
+    if not text.rstrip().endswith("?"):
+        return False
+    history.append((time.monotonic(), "[has just come home]", text))
+    return True
 
 
 def welcome_back() -> str | None:
-    """For when the owner comes home: what went off meanwhile, and what is next today. Nothing at all if there is neither."""
+    """The plain version of a welcome, if Claude can't: what went off meanwhile, and what is next today. Nothing at all if there is neither."""
     told = [f"At {time.strftime('%H:%M', time.localtime(at))}: {text}" for text, at in missed.items() if not text.startswith("Heads up.")][-3:]
     missed.clear()
     soon = min(((when, title) for when, title, _ in events.events if 0 < when - time.time() < 3 * 3600), default=None) if events else None

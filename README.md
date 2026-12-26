@@ -16,7 +16,7 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
 - **Get about.** Parks himself by reading the logo on his charger with his camera, and stays inside a fence worked out from your desk's measurements.
 - **Handle blocks.** Finds them by camera, lifts, stacks, unstacks, rolls and carries them, and does chin-ups on one.
 - **Spotify.** Play, pause, skip and "what's playing", with a playbar on his face. He is only a remote control.
-- **Notice you.** Once your phone is paired with the PC, he knows by Bluetooth whether you're about. Coming home, you hear what you missed.
+- **Notice you.** Once your phone is paired with the PC, he knows by Bluetooth whether you're about. Coming home, he asks how the exam went or reminds you of something, written afresh each time by a Claude that sees your calendar and lists but never your messages.
 - **Phone app.** A page served by the PC (`start_app.cmd`): your day, your lists, what was said, what he has learned, and typed questions. It is reached
   through [Tailscale](https://tailscale.com), only by your own login: `tailscale serve --bg 47560`. Never use `tailscale funnel`, which is the open internet.
 - **Learn.** Keeps notes of what worked (speed, aim, how far his treads skid) and picks what works best.

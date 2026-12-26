@@ -21,8 +21,11 @@ import time
 from pathlib import Path
 
 SAVED = Path(__file__).with_name("phone.json")
+POWER = Path(__file__).with_name("phone_power.json")  # whether it is on its charger, and since when. Only the latest
+UP_FROM = 6  # the hour from which taking it off means getting up
 NEAR_S, GONE_S = 60, 20  # how often to look while it's here, and while it's away, when coming back should be noticed soon
 MISSES = 3  # in a row before it counts as gone: a phone asleep in a pocket misses one now and then
+GREET_S = 5 * 60  # later than this after coming back is too late for a welcome
 AWAY_S = 20 * 60  # away for at least this long before coming back is worth anything
 
 
@@ -61,7 +64,7 @@ class Home:
     def __init__(self):
         self.here = None  # True or False, or None while he doesn't know
         self.since = time.time()  # when that last changed
-        self.missed, self.back_after = 0, 0.0
+        self.missed, self.back_after, self.back_at = 0, 0.0, 0.0
         self.may_look = lambda: False  # cozmo_alive.py says when it won't disturb him
         self.device_id = None
         try:
@@ -88,7 +91,7 @@ class Home:
         now = time.time() if now is None else now
         if it:
             if self.here is False:
-                self.back_after = now - self.since
+                self.back_after, self.back_at = now - self.since, now
                 print("The phone is back in range.", flush=True)
             if self.here is None:
                 print("The phone is in range.", flush=True)
@@ -105,10 +108,13 @@ class Home:
         """Whether the owner is known to be away. Not knowing counts as being here."""
         return self.here is False
 
-    def came_back(self) -> bool:
-        """True once, when they have come back after a good while."""
-        long, self.back_after = self.back_after > AWAY_S, 0.0
-        return long
+    def came_back(self, now: float | None = None) -> float:
+        """How many seconds they were away, if they have just come back after a good while, or 0. Stays so until greeted() or for GREET_S."""
+        now = time.time() if now is None else now
+        return self.back_after if self.here and self.back_after > AWAY_S and now - self.back_at < GREET_S else 0.0
+
+    def greeted(self) -> None:
+        self.back_after = 0.0
 
     def for_claude(self) -> str:
         if self.here is None:
@@ -116,6 +122,40 @@ class Home:
         at = f"{time.strftime('%H:%M', time.localtime(self.since))}"
         return "His phone is in Bluetooth range, so he is in or near the room. " if self.here else \
             f"His phone has been out of Bluetooth range since {at}, so he has probably gone out, or left it somewhere. "
+
+
+def power(plugged: bool, now: float | None = None) -> None:
+    """The phone says it has just been put on its charger or taken off. Bluetooth doesn't tell, so the phone itself sends it, through jarvis_app.py."""
+    POWER.write_text(json.dumps({"plugged": bool(plugged), "at": time.time() if now is None else now}), encoding="utf-8")
+
+
+def unplugged() -> float | None:
+    """When the phone was taken off its charger, or None if it's on it or never said."""
+    try:
+        kept = json.loads(POWER.read_text(encoding="utf-8"))
+        return None if kept["plugged"] else float(kept["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def up(now: float | None = None) -> bool:
+    """Whether the owner has got up today, going by the phone: taking it off its charger is the first thing they do (they said so).
+    Not for a look at it in the small hours, and not once it's back on the charger, as they may have gone back to sleep."""
+    at, now = unplugged(), time.time() if now is None else now
+    return at is not None and at <= now and time.localtime(at)[:3] == time.localtime(now)[:3] and time.localtime(at).tm_hour >= UP_FROM
+
+
+acted_on = 0.0
+
+
+def just_up(now: float | None = None) -> bool:
+    """True once, soon after they have got up."""
+    global acted_on
+    at, now = unplugged(), time.time() if now is None else now
+    if not up(now) or at == acted_on or now - at > 600:
+        return False
+    acted_on = at
+    return True
 
 
 home = None

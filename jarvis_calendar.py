@@ -69,6 +69,17 @@ def coming(events: list) -> list[tuple[float, str, str]]:
     return sorted(found)
 
 
+def spans(events: list) -> dict[str, tuple[float, float, str]]:
+    """{what to know it by: (start, end, title)}, for asking how something went."""
+    ends = {}
+    for e in events:
+        try:
+            ends[e["id"]] = datetime.fromisoformat(e["end"]["dateTime"]).timestamp()
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return {key: (when, max(when, ends.get(key.rsplit(" ", 1)[0], when + 3600)), title) for when, title, key in coming(events)}
+
+
 def read_events(out: str) -> list | None:
     """The calendar's own answer from the run's output, or None if there wasn't one."""
     asked, events = set(), None
@@ -89,9 +100,10 @@ def read_events(out: str) -> list | None:
     return events
 
 
-def look_up(claude: str) -> list | None:
+def look_up(claude: str, since: float | None = None) -> list | None:
     now = datetime.now().astimezone()
-    times = [t.isoformat(timespec="seconds") for t in (now, now + timedelta(days=1))]
+    first = datetime.fromtimestamp(since).astimezone() if since else now
+    times = [t.isoformat(timespec="seconds") for t in (first, now + timedelta(days=1))]
     prompt = f"Call list_events exactly once with startTime {times[0]} and endTime {times[1]}, and nothing else. Then reply only: done"
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
@@ -108,6 +120,12 @@ class Coming:
         self.find_claude, self.look = find_claude, look
         self.events, self.said, self.next_look, self.looking = [], set(), 0.0, False
         self.whole, self.read = [], 0.0  # all-day ones, and when the calendar was last read
+        self.recent, self.first_read = {}, float("inf")  # those of the last day and a half too, and since when he has been keeping them
+
+    def learn(self, events: list | None) -> None:
+        if events is not None:
+            kept = {k: v for k, v in self.recent.items() if time.time() - 36 * 3600 < v[1] and v[0] < time.time()}  # one still to come may have been moved or dropped
+            self.recent = {**kept, **spans(events)}
 
     def refresh(self) -> None:
         try:
@@ -117,6 +135,8 @@ class Coming:
                 self.next_look = time.time() + 300
             else:
                 self.events, self.whole, self.read = coming(events), whole_days(events), time.time()
+                self.learn(events)
+                self.first_read = min(self.first_read, self.read)
         finally:
             self.looking = False
 
