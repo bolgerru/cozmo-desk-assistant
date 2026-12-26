@@ -4,7 +4,8 @@ The phone is paired with this PC once, in Windows' own settings, and its Bluetoo
 services afresh, which only works if it is near. Nothing is sent to the phone or shown on it, and it needs no app. Range is about 10 m and less through
 walls, so this means "in or near the room", not "somewhere in the house".
 
-This PC's Bluetooth shares its chip and radio band with Cozmo's Wi-Fi, so it only looks while he is parked, never while he drives.
+This PC's Bluetooth shares its chip and radio band with Cozmo's Wi-Fi, so it never looks while he talks or handles a block. Parked or driving about is
+fine: five looks while he drove cost him no contact.
 Only how things are now is kept, in memory. No record of comings and goings is written anywhere.
 
 Set up:  .venv\\Scripts\\python.exe jarvis_home.py --find     (looks for a paired phone, tries it, and remembers it in phone.json)
@@ -32,7 +33,7 @@ async def near(device_id: str) -> bool:
     if device is None:
         return False
     try:
-        got = await device.get_rfcomm_services_with_cache_mode_async(BluetoothCacheMode.UNCACHED)
+        got = await device.get_rfcomm_services_async(BluetoothCacheMode.UNCACHED)
         for service in got.services:
             service.close()
         return got.error == BluetoothError.SUCCESS
@@ -59,7 +60,7 @@ class Home:
         self.here = None  # True or False, or None while he doesn't know
         self.since = time.time()  # when that last changed
         self.missed, self.back_after = 0, 0.0
-        self.may_look = lambda: False  # cozmo_alive.py says when he is parked
+        self.may_look = lambda: False  # cozmo_alive.py says when it won't disturb him
         self.device_id = None
         try:
             self.device_id = json.loads(SAVED.read_text(encoding="utf-8"))["id"]
@@ -87,6 +88,8 @@ class Home:
             if self.here is False:
                 self.back_after = now - self.since
                 print("The phone is back in range.", flush=True)
+            if self.here is None:
+                print("The phone is in range.", flush=True)
             if self.here is not True:
                 self.since = now
             self.here, self.missed = True, 0

@@ -1036,6 +1036,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
     battery_log = threading.Event()
     threading.Thread(target=log_battery, args=(cli, desk.driver, battery_log), daemon=True).start()
     listen.doing = DOING
+    listen.jarvis_home.ready().may_look = lambda: orders.where == "out" and not me.handling and not me.talking  # they may well come home while he's out
     orders.where, orders.wish = "out", None
     orders.finding = lambda: "" if me.ready and not desk.seeking or not (at or desk.seeking) else \
         "I can't see my charger, because a block is in front of it." if desk.hidden() else "I can't see my charger just now."
@@ -1285,7 +1286,7 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
     screen = Screen(cli, lambda: listen.on_show(resting=dozing) or None if dozing or not on_charger(cli) else listen.on_show()
                     or (f"{time.localtime().tm_hour}:{time.localtime().tm_min:02d}", round(full(cli.battery_voltage), 1), "", 0, True))  # the time, and how full he is
     listen.loading.rest = cli.clear_screen
-    listen.jarvis_home.ready().may_look = lambda: orders.where == "home" and getattr(ears, "over_him", None) is None  # not while he drives or talks
+    listen.jarvis_home.ready().may_look = lambda: orders.where == "home" and getattr(ears, "over_him", None) is None  # not while he talks
     while True:
         if on_charger(cli) or cli.battery_voltage > 4.3:
             if time.monotonic() - felt > OFF_S:
