@@ -16,7 +16,7 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f4f2,#171b1d);--card:light-dark(#fff,#21272a);--ink:light-dark(#14181a,#eef1f1);--soft:light-dark(#59636a,#a3adb2);
 --line:light-dark(#e3e6e4,#323a3e);--press:light-dark(#e6e9e7,#2f373b);--face:#0e1113;--eye:#62d6e8;--act:light-dark(#0b6f82,#62d6e8);--on-act:light-dark(#fff,#0e1113);--bad:light-dark(#b3261e,#ff9a8f);
---ease-out:cubic-bezier(.23,1,.32,1);--ease-in-out:cubic-bezier(.77,0,.175,1);--dock:84px;--top:calc(env(safe-area-inset-top) + 44px)}
+--ease-out:cubic-bezier(.23,1,.32,1);--ease-in-out:cubic-bezier(.77,0,.175,1);--dock:84px;--top:calc(env(safe-area-inset-top) + 54px)}
 *{box-sizing:border-box;min-width:0}
 /* On an iPhone this follows the text size set in Settings */
 html{height:var(--tall,100%);margin:0;font:100% -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
@@ -35,23 +35,22 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .bad{color:var(--bad)}
 [hidden]{display:none!important}
 
-/* His face is the top of the page. It scrolls away, and a slim bar takes its place */
+/* iOS softens whatever is just under its status bar, so names and eyes start a little lower.
+   His face is the top of the page. It scrolls away, and a slim bar takes its place */
 main{height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;background:linear-gradient(var(--face) 50%,var(--bg) 50%)}
-#face{background:var(--face);color:#eef1f1;padding:calc(env(safe-area-inset-top) + 18px) 22px 42px;display:flex;align-items:center;gap:20px;flex:none}
+#face{background:var(--face);color:#eef1f1;padding:calc(env(safe-area-inset-top) + 26px) 22px 42px;display:flex;align-items:center;gap:20px;flex:none}
 #face h1{font-size:1.5rem;line-height:1.12;letter-spacing:-.018em;font-weight:680}
 #face p{color:#b1bbc0;font-size:.9rem;margin-top:4px}
-.eyes{display:flex;gap:.18em;font-size:50px;flex:none}
-.eyes i{width:.66em;height:.94em;background:var(--eye);clip-path:inset(0 round .2em);transition:clip-path 260ms var(--ease-in-out),background-color 200ms ease;animation:blink 6s infinite}
-.eyes.shut i{clip-path:inset(.42em 0 .38em round .08em);animation:none}
-.eyes.stuck i{clip-path:inset(.42em 0 0 round .08em .08em .24em .24em);animation:none}
-.eyes.unknown i{background:#566268;clip-path:inset(.24em 0 round .16em);animation:none}
-@keyframes blink{0%,96%,100%{transform:scaleY(1)}98%{transform:scaleY(.08)}}
-#top{position:absolute;z-index:3;inset:0 0 auto;min-height:var(--top);padding:env(safe-area-inset-top) 20px 0;border-radius:0;display:flex;align-items:center;justify-content:center;gap:10px;background:#0e1113d9;color:#eef1f1;font-size:1rem;font-weight:620;
+.eyes{display:block;flex:none;width:calc(84*var(--u));height:calc(56*var(--u));color:var(--eye);transition:color 300ms ease}
+.eyes.grey{color:#5d6a70}
+#face .eyes{--u:1.42px;margin:-10px -8px -10px -12px}
+@media(max-width:360px){#face .eyes{--u:1.15px}}
+#top{position:absolute;z-index:3;inset:0 0 auto;min-height:var(--top);padding:calc(env(safe-area-inset-top) + 16px) 20px 0;border-radius:0;display:flex;align-items:center;justify-content:center;gap:10px;background:#0e1113d9;color:#eef1f1;font-size:1rem;font-weight:620;
 -webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);opacity:0;transform:translateY(-8px);pointer-events:none;visibility:hidden;transition:opacity 160ms ease,transform 160ms var(--ease-out),visibility 0s 160ms}
 #top{touch-action:none}
 #top.on{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity 200ms ease,transform 200ms var(--ease-out),visibility 0s}
 #top.on:active{transform:none}
-#top .eyes{font-size:19px}
+#top .eyes{--u:.46px;margin:-2px -4px}
 #sheet{flex:1 0 auto;background:var(--bg);border-radius:22px 22px 0 0;margin-top:-22px;padding-bottom:calc(var(--dock) + 16px)}
 .page{padding:22px max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left));max-width:720px;margin:auto}
 .page>h2:first-child{margin-top:4px}
@@ -147,9 +146,7 @@ input::placeholder{color:var(--soft)}
 .stamp{align-self:center;color:var(--soft);font-size:.8rem;margin:12px 0 4px}
 .fresh{transition:opacity 220ms ease,transform 220ms var(--ease-out)}
 @starting-style{.fresh{opacity:0;transform:translateY(10px)}}
-.said .eyes{font-size:21px;padding:3px 6px}
-.said .eyes i{background:var(--act);animation:think 1.7s var(--ease-in-out) infinite alternate}
-@keyframes think{0%,18%{transform:translateX(-4px)}82%,100%{transform:translateX(4px)}}
+.said .eyes{--u:.55px;color:var(--act);margin:-3px -4px}
 
 /* What floats over the bottom of the page */
 #dock{position:absolute;z-index:2;inset:auto 0 0}
@@ -200,7 +197,7 @@ dialog .go{background:var(--act)}
 <symbol id="i-tick" viewBox="0 0 24 24"><path d="M4.500 12.500l5 5 10-11"/></symbol>
 </svg>
 <main id="main">
-<header id="face"><div class="eyes unknown" aria-hidden="true"><i></i><i></i></div><div><h1 id="how">Finding Jarvis</h1><p id="more"></p></div></header>
+<header id="face"><canvas class="eyes grey" aria-hidden="true"></canvas><div><h1 id="how">Finding Jarvis</h1><p id="more"></p></div></header>
 <div id="sheet">
   <section class="page" id="p-today">
     <h2 class="title" id="date"></h2><p id="weather" class="soft"></p>
@@ -247,7 +244,7 @@ dialog .go{background:var(--act)}
   </section>
 </div>
 </main>
-<button id="top" aria-label="Back to the top"><span class="eyes unknown" aria-hidden="true"><i></i><i></i></span><span id="how-short"></span></button>
+<button id="top" aria-label="Back to the top"><canvas class="eyes grey" aria-hidden="true"></canvas><span id="how-short"></span></button>
 <div id="dock">
   <div id="note" role="status"><span></span><button hidden>Undo</button></div>
   <div id="asking" hidden><form id="ask"><input id="ask-text" placeholder="Ask Jarvis, or tell him what to do" autocomplete="off" enterkeyhint="send" aria-label="Ask Jarvis"><button class="go" aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button></form></div>
@@ -285,17 +282,133 @@ function note(text, undo) {
 const row = (when, what, more, cls) => el('li', cls, el('span', 'when', when), el('span', 'what', el('span', '', what), more ? el('span', 'soft', more) : null))
 
 const HOW = {home: 'On his charger', out: 'Out on the desk', stuck: 'He needs a hand', 'no contact': 'Lost touch with him', unknown: 'Not running'}
-const eyes = mood => { for (const e of document.querySelectorAll('#face .eyes, #top .eyes')) e.className = 'eyes ' + mood }
+// His eyes. Drawn from eyelids, with the same numbers as the expressions on his real face (pycozmo's expressions.py), in the units of his 128 by 64 screen.
+// Each is [size, [upper lid down, tilt, bend, lower lid up, tilt, bend], the same for his other eye if it isn't a mirror image]
+const FACES = {
+  Neutral: [.8, [0, 0, 0, 0, 0, 0]], Happiness: [1, [0, 0, 0, .4, 0, .4]], Excitement: [1.08, [0, 0, 0, .3, 0, .2]], Surprise: [1.22, [0, 0, 0, 0, 0, 0]], Amazement: [1, [0, 0, 0, .14, 0, 0]],
+  Sadness: [.95, [.5, 20, 0, 0, 0, 0]], Pleading: [1, [0, 30, 0, .3, 0, 0]], Annoyance: [1, [.12, -26, 0, .3, -6, 0]], Boredom: [.9, [.4, 0, 0, 0, 0, 0]], Tiredness: [.95, [.4, 5, 0, .22, 0, 0]],
+  Skepticism: [.95, [.4, -10, 0, 0, 0, 0], [.15, 25, 0, 0, 0, 0]], Confusion: [.95, [0, 0, 0, .2, 0, .2], [.3, -10, 0, .2, 5, .2]], Focus: [.88, [.24, -8, 0, .14, 0, 0]],
+}
+// How far open each eye is, by seconds: called awake, kept up while tired, and nodding off again (the same as cozmo_sleep.py)
+const WAKING = [[[.2, 0], [.6, .32], [.9, .28], [1.1, 0], [1.3, 0], [1.7, .75], [2.1, .62]], [[.4, 0], [.8, .2], [.9, .2], [1.1, 0], [1.45, 0], [1.9, .7], [2.1, .62]]]
+const TIRED = [[0, .62], [3.6, .5], [3.9, 0], [4.2, 0], [4.6, .62]], NODDING = [[0, .5], [.5, .15], [.8, .3], [1.4, 0]]
+const along = (keys, t) => { const i = keys.findIndex(k => k[0] >= t); if (i < 1) return (i ? keys.at(-1) : keys[0])[1]; const [a, b] = [keys[i - 1], keys[i]]; return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]) }
+const eyes = (() => {
+  let base = 'Boredom', hold = null, act = null, glance = null, woke = 0, last = 0, blink = -1, nextBlink = 1500, nextGlance = 4000, running = false, timer, then = 0
+  // Two eyes of [width, height, six lid numbers, how far open], then where he looks and the roundness of the tops. Each has a speed too, so a change of mood carries on from where it is
+  const now = Array(21).fill(0), speed = Array(21).fill(0)
+  const goal = t => {
+    let name = base, look = [0, 0], open = [1, 1]
+    if (act && t > act.until) act = null
+    if (glance && t > glance.until) glance = null
+    const busy = act?.face || hold
+    if (busy) name = busy
+    if (base === 'Asleep') {
+      if (busy) { woke ||= t; last = t }
+      const up = (t - woke) / 1000, idle = (t - last) / 1000
+      if (!woke) open = [0, 0]
+      else if (up < 2.1) open = still.matches ? [.6, .6] : WAKING.map(k => along(k, up))
+      else if (idle < 3) open = Array(2).fill(still.matches ? .6 : along(TIRED, (up - 2.1) % 4.6))
+      else if (idle < 4.4) open = Array(2).fill(along(NODDING, idle - 3))
+      else { woke = 0; open = [0, 0] }
+      if (!busy) name = 'Neutral'
+    } else woke = 0
+    if (act?.look) look = act.look(t - act.from)
+    else if (glance && open[0]) look = glance.look
+    else if (hold === 'Skepticism' && !still.matches) look = [Math.floor(t / 1150) % 2 ? 6 : -6, -3]  // thinking it over
+    const [size, one, two] = FACES[name] || FACES.Neutral, mirror = [one[0], -one[1], one[2], one[3], -one[4], one[5]]
+    return [size, size, ...one, open[0], size, size, ...(two || mirror), open[1], look[0], look[1], name === 'Happiness' ? 1 : .5]
+  }
+  function draw(cv, t) {
+    const ratio = Math.min(3, devicePixelRatio || 1), w = Math.round(cv.clientWidth * ratio), h = Math.round(cv.clientHeight * ratio)
+    if (!w) return
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h }
+    const pen = cv.getContext('2d'), k = w / 84, breath = still.matches ? 0 : Math.sin(t / 5000 * 2 * Math.PI)
+    pen.setTransform(1, 0, 0, 1, 0, 0); pen.clearRect(0, 0, w, h); pen.fillStyle = pen.strokeStyle = getComputedStyle(cv).color
+    const shut = blink < 0 ? 1 : Math.max(.06, Math.abs(1 - 2 * Math.min(1, (t - blink) / 190)))
+    for (const side of [0, 1]) {
+      const [sx, sy, uy, ua, ub, ly, la, lb, open] = now.slice(side * 9, side * 9 + 9), x = 42 + (side ? 19 : -19) + now[18], y = 28 + now[19]
+      pen.save(); pen.beginPath(); pen.rect(side ? w / 2 + now[18] * k : 0, 0, side ? w : w / 2 + now[18] * k, h); pen.clip()  // a lid may only cover its own eye
+      if (open < .07) { pen.setTransform(k, 0, 0, k, x * k, (y + 1 + 2 * breath) * k); pen.lineWidth = 4; pen.lineCap = 'round'; pen.beginPath(); pen.ellipse(0, 0, 14, 9 + breath / 2, 0, .45, Math.PI - .45); pen.stroke(); pen.restore(); continue }
+      pen.setTransform(k * sx, 0, 0, k * sy * shut, x * k, y * k)
+      const top = 12.8 * now[20], low = 6.4
+      pen.beginPath(); pen.roundRect(-14, -20, 28, 40, [top, top, low, low]); pen.fill()
+      pen.globalCompositeOperation = 'destination-out'
+      const lid = (down, tilt, bend, over) => {
+        if (down < .01 && Math.abs(tilt) < 1) return
+        pen.save(); pen.translate(0, over ? 20 : -20); pen.rotate((over ? Math.PI : 0) - tilt * Math.PI / 180)
+        pen.beginPath(); pen.rect(-45, -60, 90, 60 + 40 * down); pen.fill()
+        if (bend > .01) { pen.beginPath(); pen.ellipse(0, 40 * down, 16.8, 40 * (1 - down) * bend, 0, 0, Math.PI * 2); pen.fill() }
+        pen.restore()
+      }
+      lid(1 - (1 - uy) * Math.min(1, open), ua, ub, false); lid(ly * Math.min(1, open), la, lb, true)
+      pen.restore()
+    }
+    // Two z's going up beside him while he sleeps, as on his own screen
+    if (base === 'Asleep' && !woke) for (const i of [0, 1]) {
+      const up = still.matches ? (i ? .25 : 2) : (t / 10000 + i / 2) % 1
+      if (up > .7) continue
+      const size = 3 + 5 * up, x0 = 70 + 6 * up, y0 = 18 - 17 * up
+      pen.save(); pen.setTransform(k, 0, 0, k, 0, 0); pen.globalAlpha = Math.min(1, up * 8, (.7 - up) * 6); pen.lineWidth = 1.5; pen.lineJoin = pen.lineCap = 'round'
+      pen.beginPath(); pen.moveTo(x0, y0); pen.lineTo(x0 + size, y0); pen.lineTo(x0, y0 + size); pen.lineTo(x0 + size, y0 + size); pen.stroke(); pen.restore()
+    }
+  }
+  function frame(t) {
+    running = false
+    if (document.hidden) return
+    const to = goal(t), dt = Math.min(.3, Math.max(.001, (t - then) / 1000)), steps = Math.ceil(dt / .006); then = t
+    let moving = false
+    for (let i = 0; i < 21; i++) {
+      if (still.matches) { now[i] = to[i]; continue }
+      // A quick spring with a touch of life in it, and quicker still for the lids of somebody tired
+      const quick = i === 8 || i === 17 ? 45 : i > 17 ? 24 : 19
+      for (let n = 0; n < steps; n++) { speed[i] += (quick * quick * (to[i] - now[i]) - 1.6 * quick * speed[i]) * dt / steps; now[i] += speed[i] * dt / steps }
+      if (Math.abs(to[i] - now[i]) + Math.abs(speed[i]) / 30 > .004) moving = true; else { now[i] = to[i]; speed[i] = 0 }
+    }
+    if (blink >= 0 && t - blink > 190) blink = -1
+    const slim = $('top').classList.contains('on')
+    for (const cv of document.querySelectorAll('canvas.eyes')) if (cv.closest('#top') ? slim : cv.closest('#face') ? !slim : true) draw(cv, t)
+    clearTimeout(timer)
+    if (still.matches) { if (act || glance) timer = setTimeout(go, 200); return }
+    if (moving || blink >= 0 || act || base === 'Asleep' && woke) return go()
+    if (base === 'Asleep') return timer = setTimeout(go, 100)
+    // Awake with nothing to do, he blinks and looks about now and then. Without the PC he does neither
+    if (base === 'Boredom') return
+    if (t > nextBlink) { blink = t; nextBlink = t + (Math.random() < .2 ? 330 : 2200 + Math.random() * 4200); return go() }
+    if (t > nextGlance) { nextGlance = t + 3500 + Math.random() * 6000; if (!hold) glance = {look: [(Math.random() - .5) * 13, (Math.random() - .6) * 6], until: t + 500 + Math.random() * 1100}; return go() }
+    timer = setTimeout(go, Math.max(30, Math.min(nextBlink, nextGlance, glance?.until ?? 1e12, hold === 'Skepticism' ? t + 200 : 1e12) - t + 5))
+  }
+  const go = () => { if (!running && !document.hidden) { running = true; requestAnimationFrame(frame) } }
+  return {
+    // How he is, until it changes
+    be(name, grey) { for (const cv of document.querySelectorAll('canvas.eyes')) cv.classList.toggle('grey', !!grey); if (name !== base) { base = name; go() } },
+    // For as long as something lasts, such as thinking. null ends it
+    keep(name) { if (hold !== name) { hold = name; go() } },
+    // Because of something that happened
+    feel(face, ms = 1500, look) { const t = performance.now(); act = {face, from: t, until: t + ms, look: Array.isArray(look) ? () => look : look}; go() },
+    // Towards a point on the screen, unless he's asleep
+    watch(x, y) {
+      if (base === 'Asleep' && !woke || base === 'Boredom') return
+      const cv = $($('top').classList.contains('on') ? 'top' : 'face').querySelector('canvas'), r = cv.getBoundingClientRect(), far = (d, n) => Math.max(-1, Math.min(1, d / n))
+      const t = performance.now(); glance = {look: [far(x - r.x - r.width / 2, 180) * 7, far(y - r.y - r.height / 2, 260) * 6], until: t + 1100}; nextGlance = t + 4000; go()
+    },
+    go, get asleep() { return base === 'Asleep' && !woke },
+  }
+})()
+const nod = t => [0, t < 150 ? 5 : t < 300 ? -1 : t < 450 ? 5 : 0], hop = t => [0, t < 900 ? -5 * Math.abs(Math.sin(t / 150)) : 0]
+const oops = text => { eyes.feel('Sadness', 2200, [0, 2]); note(text) }
 async function drawNow() {
   let n
   try { n = await api('now') } catch (e) {
-    eyes('unknown'); $('how').textContent = $('how-short').textContent = "Can't reach the PC"
+    eyes.be('Boredom', true); $('how').textContent = $('how-short').textContent = "Can't reach the PC"
     $('more').textContent = 'Check that Tailscale is on, here and on the PC.'; return
   }
   state = n.state
-  const quiet = n.rest === 'night'
-  eyes(n.state === 'home' ? (quiet ? 'shut' : '') : n.state === 'out' ? '' : n.state === 'stuck' ? 'stuck' : 'unknown')
-  $('how').textContent = $('how-short').textContent = quiet && n.state === 'home' ? 'Asleep on his charger' : HOW[n.state] || HOW.unknown
+  // On his charger he looks asleep when he's resting, and from 11 pm to 5 am, as on his own screen (cozmo_sleep.py)
+  const hour = new Date().getHours(), quiet = n.state === 'home' && (!!n.rest && !n.study || hour >= 23 || hour < 5)
+  const low = n.state === 'out' && n.battery && n.battery.percent <= 15
+  eyes.be(quiet ? 'Asleep' : n.state === 'home' || n.state === 'out' ? (low ? 'Tiredness' : n.study?.now === 'work' ? 'Focus' : 'Neutral') : n.state === 'stuck' ? 'Pleading' : n.state === 'no contact' ? 'Confusion' : 'Boredom', !['home', 'out', 'stuck', 'no contact'].includes(n.state))
+  $('how').textContent = $('how-short').textContent = quiet ? 'Asleep on his charger' : HOW[n.state] || HOW.unknown
   const why = n.why ? n.why.replace(/ \(.*$/, '') : ''
   $('more').textContent = [n.state === 'stuck' || n.state === 'no contact' ? why : '', n.state !== 'unknown' && n.since ? 'since ' + clock(new Date(n.since * 1e3)) : '',
     n.state === 'out' && n.battery ? n.battery.percent + '% battery' : ''].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase())
@@ -364,14 +477,14 @@ function drawLists(l) {
 // Ticked at once, then folded away when the PC has taken it off
 async function tickOff(li, list, item) {
   if (li.classList.contains('off')) return
-  li.classList.add('off')
+  li.classList.add('off'); eyes.feel('Happiness', 1700, hop)
   try {
     const [now] = await Promise.all([api('lists', {do: 'off', list, item}), new Promise(r => setTimeout(r, 380))])
     if (!still.matches && li.isConnected) await li.animate([{height: li.offsetHeight + 'px', minHeight: 0, opacity: 1}, {height: 0, minHeight: 0, paddingBlock: 0, opacity: 0}], {duration: 200, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards'}).finished
     drawLists(now); note('Ticked off.', () => change('add', list, item))
-  } catch (e) { li.classList.remove('off'); note(e.message) }
+  } catch (e) { li.classList.remove('off'); oops(e.message) }
 }
-const change = (what, list, item) => api('lists', {do: what, list, item}).then(drawLists).catch(e => note(e.message))
+const change = (what, list, item) => api('lists', {do: what, list, item}).then(drawLists).catch(e => oops(e.message))
 
 function drawSkills(s) {
   const big = (n, t) => el('div', '', el('strong', '', String(n)), t)
@@ -389,6 +502,7 @@ function drawSkills(s) {
 // His camera: one picture after another, and only while this page is open in front of somebody
 let watching = false, tilt = 6
 async function watch() {
+  eyes.keep('Amazement')
   watching = true; $('watch').hidden = true; $('shut').hidden = false; $('eyes-say').textContent = 'Opening his camera'
   const pen = $('eyes-pic').getContext('2d')
   let count = 0, last = Date.now()
@@ -425,7 +539,7 @@ function mark(pen, things) {
 function blind(why) { if (watching) { $('eyes-pic').hidden = $('look').hidden = true; $('eyes-say').textContent = why } }
 function unwatch() {
   if (!watching) return
-  watching = false; tilt = 6; $('eyes-pic').hidden = $('look').hidden = true; $('eyes-pic').getContext('2d').clearRect(0, 0, 960, 720)
+  eyes.keep(null); watching = false; tilt = 6; $('eyes-pic').hidden = $('look').hidden = true; $('eyes-pic').getContext('2d').clearRect(0, 0, 960, 720)
   $('watch').hidden = false; $('shut').hidden = true; $('eyes-say').textContent = 'Nothing is saved, and his back lights turn red while you watch.'
 }
 
@@ -494,7 +608,10 @@ function drawRobot(r) {
 let target = null
 async function move(m) {
   if (m.do === 'turn' && state === 'home' || m.do === 'back' && state === 'home') return note('He has to drive off his charger first. Tap Forward or the map.')
-  // Shown at once, before he has it
+  // Shown at once, before he has it. His eyes go the way he will
+  const {do: what, degrees: turn} = m
+  if (what === 'stay') eyes.feel('Surprise', 900); else if (what === 'come_here') eyes.feel('Excitement', 1500, hop)
+  else eyes.feel('Focus', 1300, what === 'turn' ? (Math.abs(turn) > 90 ? t => t < 350 ? [-7, 0] : t < 800 ? [7, 0] : [0, 0] : [turn > 0 ? -7 : 7, 0]) : what === 'forward' ? [0, -5] : what === 'go' ? [Math.max(-7, Math.min(7, m.right / 4)), 5] : [0, 5])
   target = m.do === 'go' ? {...m, at: Date.now()} : null
   sending++; if (latest) drawRobot(latest)
   try {
@@ -504,9 +621,9 @@ async function move(m) {
       r = await api('move', {moves: [m], anyway: true})
     }
     if (r.error) throw new Error(r.error)
-  } catch (e) { target = null; note(e.message) } finally { sending--; if (latest) drawRobot(latest); robot() }
+  } catch (e) { target = null; oops(e.message) } finally { sending--; if (latest) drawRobot(latest); robot() }
 }
-const reallyMove = () => new Promise(done => { const d = $('quiet-ask'); if (d.open) return done(false); d.returnValue = 'no'; d.onclose = () => done(d.returnValue === 'yes'); d.showModal() })
+const reallyMove = () => new Promise(done => { const d = $('quiet-ask'); if (d.open) return done(false); eyes.feel('Annoyance', 2600); d.returnValue = 'no'; d.onclose = () => done(d.returnValue === 'yes'); d.showModal() })
 $('quiet-ask').onclick = e => { const b = e.target.closest('button'); if (b || e.target === $('quiet-ask')) $('quiet-ask').close(b ? b.value : 'no') }
 const robot = () => api('robot').then(drawRobot).catch(() => {})
 
@@ -523,7 +640,7 @@ function drawTalk(rows, waiting) {
     kids.push(el('div', 'said he', r.he))
   }
   if (waiting) {
-    const think = el('div', 'said he fresh', el('div', 'eyes', el('i'), el('i')))
+    const think = el('div', 'said he fresh', el('canvas', 'eyes'))
     think.setAttribute('role', 'img'); think.setAttribute('aria-label', 'Looking')
     kids.push(el('div', 'said you fresh', waiting), think)
   } else if (thinking && kids.length) kids.at(-1).classList.add('fresh')
@@ -535,7 +652,7 @@ const loadTalk = () => busy ? null : api('talk').then(r => drawTalk(r))
 
 async function ask(text) {
   if (busy) return
-  busy = true; $('ask').querySelector('button').disabled = true
+  busy = true; eyes.keep('Skepticism'); $('ask').querySelector('button').disabled = true
   try {
     drawTalk(await api('talk'), text)
     const got = await api('ask', {text})
@@ -545,10 +662,10 @@ async function ask(text) {
       let a
       try { a = await api('ask?job=' + got.job) } catch { continue }  // the phone slept or lost signal: the answer waits on the PC
       if (a.error) throw new Error(a.error)
-      if (a.answer) break
+      if (a.answer) { eyes.feel('Happiness', 1500); break }
     }
-  } catch (e) { note(e.message) }
-  busy = false; $('ask').querySelector('button').disabled = false
+  } catch (e) { oops(e.message) }
+  busy = false; eyes.keep(watching ? 'Amazement' : null); $('ask').querySelector('button').disabled = false
   loadTalk()
 }
 
@@ -573,8 +690,8 @@ async function toggleAlerts() {
     const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
     const sub = await w.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: raw})
     await api('alerts', {do: 'add', phone: sub.toJSON()})
-    note('Alerts are on.')
-  } catch (e) { note(e.message) } finally { drawAlerts().catch(() => {}) }
+    eyes.feel('Excitement', 1400, hop); note('Alerts are on.')
+  } catch (e) { oops(e.message) } finally { drawAlerts().catch(() => {}) }
 }
 
 const LOAD = {
@@ -599,30 +716,44 @@ $('top').onclick = up
 let sees = null
 function seeTop() {
   sees?.disconnect()
-  sees = new IntersectionObserver(all => $('top').classList.toggle('on', !all.at(-1).isIntersecting), {root: $('main'), rootMargin: `-${$('top').offsetHeight - 38}px 0px 0px`})
+  sees = new IntersectionObserver(all => $('top').classList.toggle('on', !all.at(-1).isIntersecting), {root: $('main'), rootMargin: `-${$('top').offsetHeight - 40}px 0px 0px`})
   sees.observe($('how'))
 }
 seeTop(); addEventListener('resize', seeTop)
+// He looks where you tap, and down at what you're typing. Tapped himself, he's pleased. Tapped again and again, he isn't
+addEventListener('pointerdown', e => { if (!e.target.closest('#face')) eyes.watch(e.clientX, e.clientY) }, {passive: true})
+addEventListener('input', e => { const b = e.target.getBoundingClientRect(); eyes.watch(b.x + Math.min(b.width, 40 + e.target.value.length * 8), b.y) })
+let pokes = []
+$('face').onclick = () => {
+  const t = performance.now(); pokes = [...pokes.filter(p => t - p < 4000), t]
+  if (eyes.asleep) return eyes.feel('Neutral', 2600)
+  if (pokes.length > 3) return eyes.feel('Annoyance', 2200)
+  eyes.feel('Surprise', 420); setTimeout(() => pokes.length < 4 && eyes.feel('Happiness', 1500, hop), 420)
+}
+new MutationObserver(eyes.go).observe($('top'), {attributes: true, attributeFilter: ['class']})
 new ResizeObserver(() => document.documentElement.style.setProperty('--dock', $('dock').offsetHeight + 'px')).observe($('dock'))
 document.addEventListener('touchstart', () => {}, {passive: true})  // without this an iPhone doesn't show buttons as pressed
-$('again').onclick = () => { $('again').disabled = true; api('plan?again=1').then(drawPlan).catch(e => note(e.message)) }
-$('add').onsubmit = e => { e.preventDefault(); const t = $('add-text').value.trim(); if (t) { $('add-text').value = ''; change('add', 'to-do', t) } }
+$('again').onclick = () => { $('again').disabled = true; api('plan?again=1').then(drawPlan).catch(e => oops(e.message)) }
+$('add').onsubmit = e => { e.preventDefault(); const t = $('add-text').value.trim(); if (t) { $('add-text').value = ''; eyes.feel('Neutral', 700, nod); change('add', 'to-do', t) } }
 $('ask').onsubmit = e => { e.preventDefault(); const t = $('ask-text').value.trim(); if (t && !busy) { $('ask-text').value = ''; ask(t) } }
-$('home').onclick = () => api('home', {}).then(r => { note(r.error || "He's been told. He finishes what he's doing first."); drawNow() }).catch(e => note(e.message))
+$('home').onclick = () => api('home', {}).then(r => { eyes.feel(r.error ? 'Sadness' : 'Happiness', 1500); note(r.error || "He's been told. He finishes what he's doing first."); drawNow() }).catch(e => oops(e.message))
 $('alerts-on').onclick = toggleAlerts
-$('alerts-test').onclick = () => api('alerts', {do: 'test'}).then(r => note(r.error || 'Sent.')).catch(e => note(e.message))
-// Opened from its Home Screen icon, the page starts under the iPhone's status bar but iOS makes it that much too short, which left a strip under the tabs
+$('alerts-test').onclick = () => api('alerts', {do: 'test'}).then(r => note(r.error || 'Sent.')).catch(e => oops(e.message))
+// Opened from its Home Screen icon, the page starts under the iPhone's status bar but iOS makes it that much too short, which left a strip under the tabs.
+// The screen's own height is used without comparing: innerHeight can say the page is full height when it isn't (the owner's screenshot, 62 points short)
 function stretch() {
-  if (!navigator.standalone) return
-  const wide = innerWidth > innerHeight, whole = wide ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height), short = whole - innerHeight
-  if (short > 0 && short < 100) document.documentElement.style.setProperty('--tall', whole + 'px')
-  else if (short <= 0) document.documentElement.style.removeProperty('--tall')  // more than that is the keyboard, so leave it
+  if (!navigator.standalone && !matchMedia('(display-mode: standalone)').matches || Math.min(screen.width, screen.height) > 500) return
+  const wide = matchMedia('(orientation: landscape)').matches && innerWidth > 500
+  document.documentElement.style.setProperty('--tall', (wide ? Math.min : Math.max)(screen.width, screen.height) + 'px')
 }
-stretch(); addEventListener('resize', stretch)
+stretch(); addEventListener('resize', stretch); addEventListener('pageshow', stretch)
+// Nothing but main should ever scroll. The keyboard can leave the whole page pushed up
+addEventListener('scroll', () => { if (scrollY && !document.activeElement?.matches('input')) scrollTo(0, 0) })
+addEventListener('focusout', () => setTimeout(() => dispatchEvent(new Event('scroll')), 60))
 
 navigator.serviceWorker?.addEventListener('message', e => e.data?.page && show(e.data.page))
 $('watch').onclick = watch; $('shut').onclick = unwatch
-$('look').onclick = e => { const n = +e.target.closest('button')?.dataset.tilt; if (n) { tilt = Math.max(-20, Math.min(42, tilt + n)); api('tilt', {degrees: tilt}).then(r => r.error && note(r.error)).catch(e => note(e.message)) } }
+$('look').onclick = e => { const n = +e.target.closest('button')?.dataset.tilt; if (n) { tilt = Math.max(-20, Math.min(42, tilt + n)); api('tilt', {degrees: tilt}).then(r => r.error && note(r.error)).catch(e => oops(e.message)) } }
 $('pad').onclick = e => { const {do: what, n} = e.target.closest('button')?.dataset || {}; if (what) move(!n ? {do: what} : {do: what, [what === 'turn' ? 'degrees' : 'cm']: +n}) }
 $('desk').onclick = e => {
   if (!canMove) return
@@ -630,7 +761,7 @@ $('desk').onclick = e => {
   move({do: 'go', out: Math.round(p.y), right: Math.round(p.x)})
 }
 setInterval(() => { if (!document.hidden && page === 'robot') robot() }, 1000)
-document.addEventListener('visibilitychange', () => { if (document.hidden) unwatch(); if (!document.hidden) { drawNow(); load() } })
+document.addEventListener('visibilitychange', () => { if (document.hidden) unwatch(); if (!document.hidden) { eyes.go(); drawNow(); load() } })
 setInterval(() => { if (!document.hidden) { drawNow(); if (page === 'talk') loadTalk()?.catch(() => {}) } }, 5000)
 drawNow(); show(location.hash === '#robot' ? 'robot' : 'today')
 }
