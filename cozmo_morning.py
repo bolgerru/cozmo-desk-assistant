@@ -16,7 +16,7 @@ import jarvis_home
 from jarvis_calendar import Coming
 
 SPOT = 325.0, 20.0  # near the front edge, his nose about 6 cm from it by the map, which can be a few cm out
-NEAR_MM = 60
+ALONG = 325, 310, 295  # how far out he may stand. Rather a little further along the edge than short of it
 BED = 30  # degrees to his left of straight out: "straight out and to his left" (the owner)
 TILL = 17  # the hour after which it's no longer a morning, however long they slept
 
@@ -28,6 +28,14 @@ def wanted() -> bool:
     print("The phone came off its charger, so the owner is up.", flush=True)
     listen.spoken_to = time.time()  # so he needn't be spoken to first, and may be out for a bit even if it's dim
     return time.localtime().tm_hour < TILL and (jarvis_home.slept() or not jarvis_day.greeted())
+
+
+def edge_spot(desk) -> tuple[float, float]:
+    """The best place along the front edge that he can get to, from here or by way of the hub: a block may well stand on the usual one."""
+    x, y, heading = desk.where()
+    starts = (x, y, heading), (*desk.hub, math.atan2(desk.hub[1] - y, desk.hub[0] - x))
+    spots = sorted(((sx, sy) for sx in ALONG for sy in range(-200, 101, 20)), key=lambda s: abs(s[1] - SPOT[1]) + 4 * (SPOT[0] - s[0]))
+    return next((s for s in spots if any(desk.reachable(*start, *s) for start in starts)), SPOT)
 
 
 class Message:
@@ -77,9 +85,9 @@ class Morning:
 
     def do_morning(self) -> None:
         message = Message()
-        for _ in range(3):  # a block he only sees on the way stops him, and then he knows to go round it
-            self.go_near(*SPOT)
-            if math.dist(self.desk.where()[:2], SPOT) < NEAR_MM:
+        for _ in range(3):  # a block he only sees on the way stops him, and then he knows to go beside it
+            self.go_near(*edge_spot(self.desk))
+            if self.desk.where()[0] >= ALONG[-1] - 10:
                 break
         self.desk.face_way(math.radians(BED))
         self.face("Happiness")

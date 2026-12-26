@@ -40,6 +40,7 @@ class Link:
         self.order, self.tilt = None, None  # (when, plan), (when, degrees)
         self.mine = False  # whether what he's doing was asked for in the app
         self.said = ""  # what came of the last order
+        self.last = {}  # what he knew of the desk when he was last out
         self.desk = {}  # where the edges and the monitor are, for the app's map
         self.state = dict  # cozmo_alive.py: how he is, for the app
         self.resting = lambda: False
@@ -101,16 +102,18 @@ class Link:
 
     def picture(self, after: int, wait: float = 1.0) -> tuple[int, bytes] | None:
         """The newest picture as a JPEG, once there is one newer than number `after`."""
+        from cozmo_marker import scrambled
         self.until = time.monotonic() + WATCH_S
         end = time.monotonic() + wait
-        with self.fresh:
-            while self.image is None or self.count == after:
-                if not self.fresh.wait(max(0.0, end - time.monotonic())):
-                    return None
-            image, count = self.image, self.count
-        from cozmo_marker import scrambled
-        if scrambled(np.asarray(image.convert("L"))):
-            return None
+        while True:
+            with self.fresh:
+                while self.image is None or self.count == after:
+                    if not self.fresh.wait(max(0.0, end - time.monotonic())):
+                        return None
+                image, count = self.image, self.count
+            if not scrambled(np.asarray(image.convert("L"))):
+                break
+            after = count  # so on to the next one
         out = io.BytesIO()
         image.convert("RGB").resize((320, 240)).save(out, "JPEG", quality=70)
         return count, out.getvalue()
@@ -143,6 +146,14 @@ class Link:
             self.mine = True
             self.said = orders.take({"moves": order[1]["moves"], "say": ""})
 
+    def back(self, state) -> None:
+        """An outing is over: keep what he knew of the desk, for the map. Mustn't fail, as his motors and camera are being switched off."""
+        try:
+            self.last = self.state()
+        except Exception as e:
+            print(f"(no map kept: {type(e).__name__})", flush=True)
+        self.state = state
+
     def about(self) -> dict:
         try:
             how = self.state()
@@ -174,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.mine():
             return self.reply(403)
         if url.path == "/state":
-            return self.reply(200, json.dumps(link.about()).encode())
+            return self.reply(200, json.dumps(link.about(), default=float).encode())
         if url.path == "/eyes":
             try:
                 got = link.picture(int(parse_qs(url.query).get("after", ["0"])[0]))

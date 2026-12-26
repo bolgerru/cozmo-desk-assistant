@@ -133,8 +133,8 @@ nav button[aria-current]{color:var(--act);box-shadow:inset 0 3px var(--act)}
       <div id="pad"><button data-do="turn" data-n="30">Turn left</button><button data-do="forward" data-n="10">Forward</button><button data-do="turn" data-n="-30">Turn right</button>
         <button data-do="turn" data-n="180">Turn round</button><button data-do="back" data-n="5">Back</button><button class="stop" data-do="stay">Stop</button></div>
       <p class="soft" id="robot-said" role="status"></p>
-      <div id="map" hidden><p class="soft" style="margin-bottom:8px">Tap inside the outline to send him there. This is the desk from your seat.</p><svg id="desk" role="img" aria-label="Map of the desk"></svg></div>
     </div>
+    <div id="map" hidden><h2>Where he is</h2><p class="soft" id="map-say" style="margin-bottom:8px"></p><svg id="desk" role="img" aria-label="Map of the desk, also given in words below"></svg><ul class="rows" id="known" style="margin-top:10px"></ul></div>
     <h2>Right now</h2><ul class="rows" id="facts"></ul>
     <div class="bar"><button class="go" id="home" style="flex:1">Send him to his charger</button></div>
     <p class="soft" id="home-why" style="margin-top:8px"></p>
@@ -291,22 +291,46 @@ function drawRobot(r) {
     r.waiting ? 'On its way to him. He finishes what he is in the middle of.' : r.said && r.said !== 'Okay.' ? r.said : r.where === 'home' ? 'On his charger. A move makes him drive off it first.' :
     r.doing === 'staying' ? 'Waiting for your next move. After 5 minutes he carries on by himself.' : r.doing ? 'Doing what you asked.' : 'Out on the desk, doing his own thing.'
   const d = r.desk
-  $('map').hidden = !on || !d?.fence
+  $('map').hidden = !d?.fence
   if ($('map').hidden) return
+  $('map-say').textContent = on ? 'Tap inside the outline to send him there. This is the desk from your seat.' : 'The desk from your seat. He keeps inside the outline.'
   const L = -44, W = d.right - L, line = 'light-dark(#8c979c,#5d686d)', at = (out, right) => right + ',' + out
-  $('desk').setAttribute('viewBox', `${L} -10 ${W} ${d.front + 10}`)
+  $('desk').setAttribute('viewBox', `${L} -10 ${W} ${d.front + 15}`)
   const kids = [shape('rect', {x: L, y: -10, width: d.monitor[1] - L, height: d.monitor[0] + 10, fill: line, opacity: .45}), shape('text', {x: (L + d.monitor[1]) / 2, y: 4}, 'Monitor'),
     shape('rect', {x: L, y: d.monitor[0], width: d.pad - L, height: d.front - d.monitor[0], fill: line, opacity: .2}),
+    shape('text', {x: (L + d.pad) / 2, y: (d.monitor[0] + d.front) / 2 - .6}, 'Mouse'), shape('text', {x: (L + d.pad) / 2, y: (d.monitor[0] + d.front) / 2 + 1.8}, 'pad'),
     shape('polygon', {points: d.fence.map(p => at(...p)).join(' '), fill: 'var(--act)', 'fill-opacity': .12, stroke: 'var(--act)', 'stroke-width': .35}),
-    shape('rect', {x: -5, y: -10, width: 10, height: 10, rx: 1, fill: 'var(--face)'}), shape('text', {x: 0, y: -4.4, style: 'fill:#eef1f1'}, 'Charger')]
-  for (const [n, out, right] of r.blocks || []) kids.push(shape('rect', {x: right - 2.2, y: out - 2.2, width: 4.4, height: 4.4, rx: .6, fill: 'light-dark(#e0a13c,#c98a2a)'}), shape('text', {x: right, y: out + .8, style: 'fill:#231600;font-weight:700'}, n))
-  if (r.ready && r.out != null) {
-    const him = shape('g', {transform: `translate(${r.right} ${r.out}) rotate(${-r.facing})`})
-    him.append(shape('rect', {x: -3, y: -4.5, width: 6, height: 9, rx: 1.4, fill: 'var(--face)', stroke: 'var(--eye)', 'stroke-width': .4}), shape('rect', {x: -2, y: 2.4, width: 1.5, height: 1.4, rx: .4, fill: 'var(--eye)'}), shape('rect', {x: .5, y: 2.4, width: 1.5, height: 1.4, rx: .4, fill: 'var(--eye)'}))
+    shape('line', {x1: L, y1: d.front, x2: d.right, y2: d.front, stroke: 'var(--bad)', 'stroke-width': .6}),
+    shape('rect', {x: -5, y: -10, width: 10, height: 10, rx: 1, fill: 'var(--face)', stroke: line, 'stroke-width': .3}), r.where === 'home' ? '' : shape('text', {x: 0, y: -4.4, style: 'fill:#eef1f1'}, 'Charger')]
+  const you = r.you ? Math.max(L + 4, Math.min(d.right - 4, r.you[1])) : null
+  if (you != null) kids.push(shape('text', {x: you, y: d.front + 3.4, style: 'fill:var(--ink);font-weight:700'}, 'You'))
+  // Each block as he last saw it, paler the longer ago that was. The top one of a stack is drawn a little across
+  const block = (n, out, right, turned, seen, more) => {
+    const g = shape('g', {transform: `translate(${right} ${out})`, opacity: !seen || Date.now() / 1000 - seen < 90 ? 1 : .55})
+    g.append(shape('rect', {x: -2.2, y: -2.2, width: 4.4, height: 4.4, rx: .6, fill: 'light-dark(#e0a13c,#c98a2a)', stroke: '#6b4300', 'stroke-width': .25, transform: `rotate(${-(turned || 0)})`}), shape('text', {x: 0, y: .75, style: 'fill:#231600;font-weight:700'}, n))
+    return g
+  }
+  const top = r.stacked?.[0], blocks = (r.blocks || []).filter(b => b[0] !== top).concat((r.blocks || []).filter(b => b[0] === top))
+  for (const [n, out, right, turned, seen] of blocks) kids.push(block(n, out + (n === top ? .9 : 0), right + (n === top ? .9 : 0), turned, seen))
+  if (r.loose) kids.push(shape('circle', {cx: r.loose[1], cy: r.loose[0], r: 2.4, fill: 'none', stroke: 'var(--bad)', 'stroke-width': .4, 'stroke-dasharray': '1 .8'}))
+  if (target && Date.now() - target.at < 20000 && r.where === 'out') kids.push(shape('circle', {cx: target.right, cy: target.out, r: 1.6, fill: 'none', stroke: 'var(--act)', 'stroke-width': .5}))
+  const parked = r.where === 'home', sure = parked || r.ready && r.where === 'out'
+  if (parked || r.out != null) {
+    const [out, right, facing] = parked ? [-4.7, 0, 0] : [r.out, r.right, r.facing], f = facing * Math.PI / 180
+    const him = shape('g', {transform: `translate(${right} ${out}) rotate(${-facing})`, opacity: sure ? 1 : .5})
+    him.append(shape('rect', {x: -3, y: -4.5, width: 6, height: 9, rx: 1.4, fill: '#0e1113', stroke: '#62d6e8', 'stroke-width': .4}), shape('rect', {x: -2, y: 2.4, width: 1.5, height: 1.4, rx: .4, fill: '#62d6e8'}), shape('rect', {x: .5, y: 2.4, width: 1.5, height: 1.4, rx: .4, fill: '#62d6e8'}))
+    if (r.where === 'out' && r.holding) kids.push(block(r.holding, out + 6.9 * Math.cos(f), right + 6.9 * Math.sin(f), facing))
     kids.push(him)
   }
-  if (target && Date.now() - target.at < 20000 && r.where === 'out') kids.push(shape('circle', {cx: target.right, cy: target.out, r: 1.6, fill: 'none', stroke: 'var(--act)', 'stroke-width': .5}))
   put('desk', ...kids)
+  const side = right => Math.abs(right) < 2 ? 'straight out' : Math.round(Math.abs(right)) + ' cm to your ' + (right > 0 ? 'right' : 'left'), place = (out, right) => Math.round(out) + ' cm from the charger, ' + side(right)
+  const rows = [row('Jarvis', parked ? 'On his charger' : r.out == null ? 'Not sure where he is' : place(r.out, r.right), sure ? '' : r.where === 'lost' ? 'where he thought he was when he stopped' : 'he is checking, so this may be out')]
+  if (r.where === 'out' && r.holding) rows.push(row('Block ' + r.holding, 'On his lift'))
+  for (const [n, out, right, , seen] of r.blocks || []) rows.push(row('Block ' + n, n === top ? 'On top of block ' + r.stacked[1] : place(out, right), seen ? 'seen ' + ago(seen) : ''))
+  if (r.loose) rows.push(row('Maybe', place(...r.loose), 'something block-shaped he goes round'))
+  if (!r.blocks) rows.push(el('li', 'empty', "He hasn't been out to look for his blocks since his program started."))
+  else if (rows.length === 1) rows.push(el('li', 'empty', "He doesn't know where any of his blocks are."))
+  put('known', ...rows)
 }
 let target = null
 async function move(m) {
@@ -411,6 +435,7 @@ $('watch').onclick = () => watching ? unwatch() : watch()
 $('look').onclick = e => { const n = +e.target.dataset.tilt; if (n) { tilt = Math.max(-20, Math.min(42, tilt + n)); api('tilt', {degrees: tilt}).then(r => r.error && note(r.error)).catch(e => note(e.message)) } }
 $('pad').onclick = e => { const {do: what, n} = e.target.dataset; if (what) move(what === 'stay' ? {do: 'stay'} : {do: what, [what === 'turn' ? 'degrees' : 'cm']: +n}) }
 $('desk').onclick = e => {
+  if ($('pad').firstElementChild.disabled) return
   const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('desk').getScreenCTM().inverse())
   move({do: 'go', out: Math.round(p.y), right: Math.round(p.x)})
 }

@@ -1226,7 +1226,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
         for _ in range(3):
             cli.stop_all_motors()
             time.sleep(0.1)
-        link.state = how_in
+        link.back(how_in)
         night.close()
         me.attention.close()
         me.screen.close()
@@ -1333,15 +1333,19 @@ def parked_for() -> float:
 
 
 def how_in() -> dict:
-    """How he is while he isn't out, for the phone app."""
-    return {"where": orders.where}
+    """How he is while he isn't out, for the phone app, with what he knew of the desk when he was last out."""
+    return {**{k: v for k, v in link.last.items() if k not in ("doing", "volts")}, "where": orders.where, "you": [round(v / 10) for v in seat]}
 
 
 def how_out(cli, desk, me) -> dict:
+    """Everything he knows of the desk, for the app's map. blocks: number, cm out, cm right, how it is turned, and when he last saw it."""
     x, y, heading = desk.x, desk.y, desk.heading
+    clock = time.time() - time.monotonic()
     return {"where": orders.where, "out": round((x + REAR) / 10, 1), "right": round(y / 10, 1), "facing": round(math.degrees(heading)), "ready": me.ready and not orders.finding(),
             "holding": me.holding, "doing": "staying" if orders.wish == "stay" else "busy" if link.mine else "", "volts": round(cli.battery_voltage, 2),
-            "blocks": [[n, *(round(v / 10, 1) for v in (b.middle()[0] + REAR, b.middle()[1]))] for n, (b, _) in list(me.known.items()) if n != me.holding]}
+            "you": [round(v / 10) for v in seat], "stacked": me.stacked, "loose": [round((me.maybe_loose[0] + REAR) / 10, 1), round(me.maybe_loose[1] / 10, 1)] if me.maybe_loose else None,
+            "blocks": [[n, *(round(v / 10, 1) for v in (b.middle()[0] + REAR, b.middle()[1])), round(math.degrees(b.way)), round(clock + when)]
+                       for n, (b, when) in list(me.known.items()) if n != me.holding]}
 
 
 def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
