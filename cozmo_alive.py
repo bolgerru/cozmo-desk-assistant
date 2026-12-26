@@ -85,6 +85,7 @@ LINES = {
     "tired": ["My battery is low, so I'm going to charge."],
     "picked up": ["I've been picked up, so I've stopped."],
     "lost": ["I'm stuck. Could you put me back on my charger?"],
+    "tipped": ["I went too high and tipped over. Now I know my limit. Could you put me back on my charger?"],
 }
 # Notes in Hz for his little noises.
 SOUNDS = {"happy": (880, 1175, 1568), "curious": (660, 880), "surprised": (1047, 1568), "sleepy": (587, 494, 392)}
@@ -1158,7 +1159,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
                 again = alone and may_try_again()
                 if orders.owed and "picked up" not in str(e):  # he was told to do something and it isn't going to happen, so he says so
                     me.quiet_or_say("I couldn't find my charger, so I haven't done that yet." + (" I'll keep looking." if again else ""))
-                me.remark("picked up" if "picked up" in str(e) else "trying" if again else "lost", "Sadness")
+                me.remark("picked up" if "picked up" in str(e) else "tipped" if "tipped over" in str(e) else "trying" if again else "lost", "Sadness")
             except listen.Interrupted:
                 pass
         return False

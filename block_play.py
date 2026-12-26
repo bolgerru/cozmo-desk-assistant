@@ -51,8 +51,11 @@ GRABS = ((12, 0), (12, 0), (12, 0), (12, 0))  # (mm to press in, mm to one side)
 # r115 met it at 71. All three first tries rolled it, from 14, 20 and 24 mm in (r115, r117)
 ROLLS, HOOKS_LOW, ROLL_BACK = ((17, 6), (21, 8), (24, 8)), 28.0, 50
 # Chin-ups (owner asked): the same grip as for rolling, but pressing down with his wheels still, so his front comes up instead
-CHIN_UP = (8.0, 10.0, 16.0)  # degrees his front should come up: the least, where he began, and the most he'll ever try. See chin_goal()
-CHIN_MOST, CHIN_DOWN = 18.0, 28.0  # he lets go beyond this many degrees; and presses no more than this many mm below the block's top
+CHIN_UP = (8.0, 10.0)  # degrees his front should come up: the least, and where he began. No most, until he has tipped over. See chin_goal()
+CHIN_BELOW = 2.0  # once he has tipped over, he stays this many degrees under what he was trying then
+CHIN_SURE = 16.0  # as high as he goes without clear desk behind him to land on
+CHIN_LANDING = 100  # mm of it he needs: he's about 70 tall, and his place can be out by a few cm
+CHIN_OVER, CHIN_DOWN = 6.0, 28.0  # he lets go this many degrees past what he was aiming for, as he is going over; and presses no more than this many mm below the block's top
 PAIR_STEPS, PAIR_TIP = (36, 40, 43, 47, 51, 55, 60, 65, 70, 75, 80, 86, 92), 5.0  # raising his whole stack: lift heights in turn, and how many degrees he may lean before he sets it down
 CHIN_REPS = (5, 10)  # he starts with sets of 5, and adds one for every two clean sets
 TOO_HEAVY = 3.5  # degrees his front may dip as he lifts one block, before he sets it down. Two on his lift took him from -0.5 to -5.9 (a21)
@@ -86,10 +89,14 @@ MOST_VIEWS = 22  # places to look from before giving up a search
 
 def chin_goal(past: list[dict]) -> float:
     """How far up to go in his next set of chin-ups: a degree higher than his last clean set, or a degree less than he tried after a set that failed.
-    "He should go higher and higher each time, as if it's getting stronger" (the owner)."""
-    least, goal, most = CHIN_UP
+    "He should go higher and higher each time, as if it's getting stronger" (the owner), and "keep going past 16 degrees, little by little each time,
+    until he actually tips". So nothing stops him going higher until he has gone over once, and from then on he stays just below that."""
+    (least, goal), most = CHIN_UP, math.inf
     for r in past:
-        goal = r.get("highest", goal) + 1.0 if r["worked"] else r.get("way", goal) - 1.0
+        if r.get("tipped"):
+            most = min(most, r["way"] - CHIN_BELOW)
+        # A set held lower on purpose, for want of room behind him, doesn't set him back
+        goal = max(goal, r.get("highest", goal) + 1.0) if r["worked"] else r.get("way", goal) - 1.0
         goal = max(least, min(most, goal))
     return round(goal, 1)
 
@@ -2430,7 +2437,8 @@ class BlockPlay:
     def do_chin_ups(self, block: int | None = None) -> bool:
         """Hooks on the top of a block, press down, and his whole front comes up. Then down again, and so on, his wheels still throughout.
 
-        He goes by the tilt he feels, not by a set height. Lets go if he tips too far, leans over sideways or loses his grip."""
+        He goes by the tilt he feels, not by a set height. Lets go if he is going over, leans over sideways or loses his grip.
+        A new height only with clear desk behind him, and by himself only while the owner is about: on his back he can't get up again."""
         desk, began = self.desk, time.monotonic()
         block = self.square_to_loose(block, ROLLS[0][0])
         if block is None:
@@ -2450,7 +2458,14 @@ class BlockPlay:
             if why not in ("done", "bump"):
                 desk.say(f"  chin-ups: couldn't get over the block ({why})")
                 return False
-            desk.driver.may_rear, desk.driver.max_tilt = True, math.radians(CHIN_MOST + 8)
+            c, s = math.cos(desk.heading), math.sin(desk.heading)
+            if goal > CHIN_SURE and (cozmo_desk.back_room(desk.x, desk.y, desk.heading) < CHIN_LANDING - cozmo_desk.BEHIND_MM
+                                     or not fits(desk.x - CHIN_LANDING * c, desk.y - CHIN_LANDING * s, desk.heading, 0.0, OPEN_WALLS)):
+                desk.say(f"  chin-ups: too little desk behind him to land on, so {CHIN_SURE:.0f} degrees, not {goal:.0f}")
+                goal = CHIN_SURE
+            if self.own_idea and goal > record - 1 and not listen.jarvis_home.ready().here:
+                goal = max(CHIN_UP[0], record - 1)  # nobody to stand him up again
+            desk.driver.may_rear, desk.driver.max_tilt = True, math.radians(goal + CHIN_OVER + 8)
             level = self.cli.pose_pitch.radians
             tipped = lambda: abs(math.degrees(self.cli.pose_pitch.radians - level))
             height, lean = CARRY, self.leaning()
@@ -2490,8 +2505,8 @@ class BlockPlay:
                     self.cli.set_lift_height(height, max_speed=2.0)
                     time.sleep(0.07)
                     best = max(best, tipped())
-                    if best > CHIN_MOST:
-                        over = f"tipped {best:.0f} degrees"
+                    if best > aim + CHIN_OVER:  # still coming up by himself
+                        over = f"went {best:.0f} degrees"
                         break
                 highest, lowest = max(highest, best), min(lowest, height)
                 heights.append(f"{best:.0f}")
@@ -2510,7 +2525,9 @@ class BlockPlay:
             time.sleep(1.0)
             desk.say(f"  chin-ups: {done} of {reps}, up to {highest:.0f} degrees (aiming for {goal:.0f}), one by one {' '.join(heights)}, hooks at {felt:.0f} mm, level again at {top:.0f}, pressed to {lowest:.0f}" + (f", then he {over}" if over else ""))
             if tipped() > REARING:
-                raise StopRun("he is still tipped up after a chin-up")
+                fell = tipped() > 30
+                learner.note("chin up", False, goal, time.monotonic() - began, reps=done, of=reps, highest=round(highest, 1), over=over, tipped=fell)
+                raise StopRun("he tipped over doing chin-ups" if fell else "he is still tipped up after a chin-up")
             desk.driver.fatal = None if (desk.driver.fatal or "").startswith("he is tilted") else desk.driver.fatal
             desk.driver.may_rear, desk.driver.max_tilt = False, was_tilt
             desk.driver.travel("back", max(60, gone), lambda: desk.ok(BLOCK_ROOM - 4), speed=SPEED)  # his lift stays up till he's clear of it
