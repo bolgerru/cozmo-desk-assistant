@@ -22,7 +22,8 @@ from pathlib import Path
 
 SAVED = Path(__file__).with_name("phone.json")
 POWER = Path(__file__).with_name("phone_power.json")  # whether it is on its charger, and since when. Only the latest
-UP_FROM = 6  # the hour from which taking it off means getting up
+UP_FROM = 6  # the hour from which taking it off always means getting up
+EARLY, SLEPT_S = 4, 2 * 3600  # and from this hour if it had been on that long. Less is only a look at it in the night
 NEAR_S, GONE_S = 60, 20  # how often to look while it's here, and while it's away, when coming back should be noticed soon
 MISSES = 3  # in a row before it counts as gone: a phone asleep in a pocket misses one now and then
 GREET_S = 5 * 60  # later than this after coming back is too late for a welcome
@@ -126,23 +127,31 @@ class Home:
 
 def power(plugged: bool, now: float | None = None) -> None:
     """The phone says it has just been put on its charger or taken off. Bluetooth doesn't tell, so the phone itself sends it, through jarvis_app.py."""
-    POWER.write_text(json.dumps({"plugged": bool(plugged), "at": time.time() if now is None else now}), encoding="utf-8")
+    now, was = time.time() if now is None else now, kept_power()
+    if was and was["plugged"] == bool(plugged):
+        return  # told twice
+    row = {"plugged": bool(plugged), "at": now}
+    if not plugged and was:
+        row["charged"] = round(now - was["at"])  # how long it had been on
+    POWER.write_text(json.dumps(row), encoding="utf-8")
 
 
-def unplugged() -> float | None:
-    """When the phone was taken off its charger, or None if it's on it or never said."""
+def kept_power() -> dict | None:
     try:
         kept = json.loads(POWER.read_text(encoding="utf-8"))
-        return None if kept["plugged"] else float(kept["at"])
+        return {"plugged": bool(kept["plugged"]), "at": float(kept["at"]), "charged": float(kept.get("charged", 0))}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
 def up(now: float | None = None) -> bool:
     """Whether the owner has got up today, going by the phone: taking it off its charger is the first thing they do (they said so).
-    Not for a look at it in the small hours, and not once it's back on the charger, as they may have gone back to sleep."""
-    at, now = unplugged(), time.time() if now is None else now
-    return at is not None and at <= now and time.localtime(at)[:3] == time.localtime(now)[:3] and time.localtime(at).tm_hour >= UP_FROM
+    Not once it's back on the charger, as they may have gone back to sleep."""
+    was, now = kept_power(), time.time() if now is None else now
+    if not was or was["plugged"] or was["at"] > now or time.localtime(was["at"])[:3] != time.localtime(now)[:3]:
+        return False
+    hour = time.localtime(was["at"]).tm_hour
+    return hour >= UP_FROM or hour >= EARLY and was["charged"] >= SLEPT_S
 
 
 acted_on = 0.0
@@ -151,11 +160,16 @@ acted_on = 0.0
 def just_up(now: float | None = None) -> bool:
     """True once, soon after they have got up."""
     global acted_on
-    at, now = unplugged(), time.time() if now is None else now
-    if not up(now) or at == acted_on or now - at > 600:
+    now = time.time() if now is None else now
+    if not up(now) or (at := kept_power()["at"]) == acted_on or now - at > 600:
         return False
     acted_on = at
     return True
+
+
+def slept() -> bool:
+    """Whether the phone had been on its charger long enough for a sleep, when it was last taken off."""
+    return bool((was := kept_power()) and not was["plugged"] and was["charged"] >= SLEPT_S)
 
 
 home = None

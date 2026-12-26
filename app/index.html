@@ -72,6 +72,21 @@ input{flex:1;min-height:46px;border-radius:12px;border:1px solid var(--line);bac
 .big div{font-size:14px;color:var(--soft)}
 .big strong{display:block;font-size:32px;line-height:1.1;color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
 
+/* His camera, and moving him */
+#eyes-box{position:relative;background:var(--face);color:#b1bbc0;border-radius:14px;overflow:hidden;aspect-ratio:4/3;margin-top:18px;display:grid;place-items:center;text-align:center}
+#eyes-box canvas{position:absolute;inset:0;width:100%;height:100%}
+#eyes-box p{padding:0 24px;position:relative}
+#look{position:absolute;right:10px;top:10px;bottom:10px;display:flex;flex-direction:column;justify-content:space-between}
+#look button{background:#0e1113cc;color:#eef1f1;border-radius:12px;padding:0 14px;font-size:15px;font-weight:600}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+#pad button{background:var(--card);border-radius:12px;min-height:56px;font-weight:600}
+#pad button:active{background:var(--line)}
+#pad .stop{background:var(--bad);color:light-dark(#fff,#16191b)}
+#desk{display:block;width:100%;border-radius:14px;touch-action:manipulation;background:var(--card)}
+#desk text{font:2px -apple-system,"Segoe UI",sans-serif;text-anchor:middle;fill:var(--soft)}
+#robot-said{min-height:22px;margin:10px 0}
+#pad button:disabled{opacity:.45}
+
 /* Talking */
 #talk{display:flex;flex-direction:column;gap:8px;padding-top:18px}
 .said{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -110,9 +125,22 @@ nav button[aria-current]{color:var(--act);box-shadow:inset 0 3px var(--act)}
     <div id="ways"></div>
   </section>
   <section class="page" id="p-robot" hidden>
+    <div id="eyes-box"><p id="eyes-say">See what he sees. Nothing is saved, and his back lights turn red while you watch.</p><canvas id="eyes-pic" width="320" height="240" role="img" aria-label="His camera" hidden></canvas>
+      <div id="look" hidden><button data-tilt="12">Look up</button><button data-tilt="-12">Look down</button></div></div>
+    <div class="bar"><button class="go" id="watch" style="flex:1">Open his camera</button></div>
+    <div id="moving">
+      <h2>Move him</h2>
+      <div id="pad"><button data-do="turn" data-n="30">Turn left</button><button data-do="forward" data-n="10">Forward</button><button data-do="turn" data-n="-30">Turn right</button>
+        <button data-do="turn" data-n="180">Turn round</button><button data-do="back" data-n="5">Back</button><button class="stop" data-do="stay">Stop</button></div>
+      <p class="soft" id="robot-said" role="status"></p>
+      <div id="map" hidden><p class="soft" style="margin-bottom:8px">Tap inside the outline to send him there. This is the desk from your seat.</p><svg id="desk" role="img" aria-label="Map of the desk"></svg></div>
+    </div>
     <h2>Right now</h2><ul class="rows" id="facts"></ul>
     <div class="bar"><button class="go" id="home" style="flex:1">Send him to his charger</button></div>
     <p class="soft" id="home-why" style="margin-top:8px"></p>
+    <h2>Alerts on this phone</h2>
+    <p class="soft" id="alerts-say">When he needs a hand, and a day and 3 hours before a deadline.</p>
+    <div class="bar"><button class="go" id="alerts-on" style="flex:1">Turn on alerts</button><button class="quiet" id="alerts-test" hidden>Send a test</button></div>
     <h2>Things he remembers for you</h2><ul class="rows" id="kept"></ul>
   </section>
 </main>
@@ -226,6 +254,76 @@ function drawSkills(s) {
   put('ways', ...s.ways.flatMap(w => [el('p', 'day', w.skill), el('ul', 'rows', ...w.ways.map(x => row(x.way, x.worked + ' of ' + x.tries + ' worked')))]))
 }
 
+// His camera: one picture after another, and only while this page is open in front of somebody
+let watching = false, tilt = 6
+async function watch() {
+  watching = true; $('watch').textContent = 'Close his camera'; $('eyes-say').textContent = 'Opening his camera'
+  const pen = $('eyes-pic').getContext('2d')
+  let count = 0, last = Date.now()
+  while (watching) {
+    let wait = 0
+    try {
+      const r = await fetch('/api/eyes?after=' + count, {headers: {'X-Jarvis': '1'}, signal: AbortSignal.timeout(8000)})
+      if (r.status === 200) {
+        const pic = await createImageBitmap(await r.blob())
+        if (!watching) break
+        pen.drawImage(pic, 0, 0, 320, 240); pic.close()
+        count = +r.headers.get('X-Count'); last = Date.now()
+        $('eyes-pic').hidden = $('look').hidden = false; $('eyes-say').textContent = ''
+      } else if (r.status !== 204) { wait = 2000; blind("Can't reach his camera. His program isn't running, or needs a restart.") }
+      else if (Date.now() - last > 6000) blind('No picture just now. His camera pauses while he talks.')
+    } catch { wait = 1000; if (Date.now() - last > 6000) blind("Can't reach the PC just now.") }
+    if (wait) await new Promise(r => setTimeout(r, wait))
+  }
+}
+function blind(why) { if (watching) { $('eyes-pic').hidden = $('look').hidden = true; $('eyes-say').textContent = why } }
+function unwatch() {
+  if (!watching) return
+  watching = false; tilt = 6; $('eyes-pic').hidden = $('look').hidden = true; $('eyes-pic').getContext('2d').clearRect(0, 0, 320, 240)
+  $('watch').textContent = 'Open his camera'; $('eyes-say').textContent = 'See what he sees. Nothing is saved, and his back lights turn red while you watch.'
+}
+
+const shape = (tag, at, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e }
+function drawRobot(r) {
+  const on = r.moves && (r.where === 'home' || r.where === 'out')
+  for (const b of $('pad').children) b.disabled = !on
+  $('robot-said').textContent = !r.where ? "Can't reach him. His program isn't running, or needs a restart." : !r.moves ? "Not switched on yet. It has to pass on the pretend desk first." : r.where === 'lost' ? 'He has to be put back on his charger by hand first.' :
+    r.waiting ? 'On its way to him. He finishes what he is in the middle of.' : r.said && r.said !== 'Okay.' ? r.said : r.where === 'home' ? 'On his charger. A move makes him drive off it first.' :
+    r.doing === 'staying' ? 'Waiting for your next move. After 5 minutes he carries on by himself.' : r.doing ? 'Doing what you asked.' : 'Out on the desk, doing his own thing.'
+  const d = r.desk
+  $('map').hidden = !on || !d?.fence
+  if ($('map').hidden) return
+  const L = -44, W = d.right - L, line = 'light-dark(#8c979c,#5d686d)', at = (out, right) => right + ',' + out
+  $('desk').setAttribute('viewBox', `${L} -10 ${W} ${d.front + 10}`)
+  const kids = [shape('rect', {x: L, y: -10, width: d.monitor[1] - L, height: d.monitor[0] + 10, fill: line, opacity: .45}), shape('text', {x: (L + d.monitor[1]) / 2, y: 4}, 'Monitor'),
+    shape('rect', {x: L, y: d.monitor[0], width: d.pad - L, height: d.front - d.monitor[0], fill: line, opacity: .2}),
+    shape('polygon', {points: d.fence.map(p => at(...p)).join(' '), fill: 'var(--act)', 'fill-opacity': .12, stroke: 'var(--act)', 'stroke-width': .35}),
+    shape('rect', {x: -5, y: -10, width: 10, height: 10, rx: 1, fill: 'var(--face)'}), shape('text', {x: 0, y: -4.4, style: 'fill:#eef1f1'}, 'Charger')]
+  for (const [n, out, right] of r.blocks || []) kids.push(shape('rect', {x: right - 2.2, y: out - 2.2, width: 4.4, height: 4.4, rx: .6, fill: 'light-dark(#e0a13c,#c98a2a)'}), shape('text', {x: right, y: out + .8, style: 'fill:#231600;font-weight:700'}, n))
+  if (r.ready && r.out != null) {
+    const him = shape('g', {transform: `translate(${r.right} ${r.out}) rotate(${-r.facing})`})
+    him.append(shape('rect', {x: -3, y: -4.5, width: 6, height: 9, rx: 1.4, fill: 'var(--face)', stroke: 'var(--eye)', 'stroke-width': .4}), shape('rect', {x: -2, y: 2.4, width: 1.5, height: 1.4, rx: .4, fill: 'var(--eye)'}), shape('rect', {x: .5, y: 2.4, width: 1.5, height: 1.4, rx: .4, fill: 'var(--eye)'}))
+    kids.push(him)
+  }
+  if (target && Date.now() - target.at < 20000 && r.where === 'out') kids.push(shape('circle', {cx: target.right, cy: target.out, r: 1.6, fill: 'none', stroke: 'var(--act)', 'stroke-width': .5}))
+  put('desk', ...kids)
+}
+let target = null
+async function move(m) {
+  if (m.do === 'turn' && state === 'home' || m.do === 'back' && state === 'home') return note('He has to drive off his charger first. Tap Forward or the map.')
+  try {
+    let r = await api('move', {moves: [m]})
+    if (r.resting) {
+      if (!confirm('He has been told to be quiet, and his motors are loud. Move him anyway?')) return
+      r = await api('move', {moves: [m], anyway: true})
+    }
+    if (r.error) throw new Error(r.error)
+    target = m.do === 'go' ? {...m, at: Date.now()} : null
+    robot()
+  } catch (e) { note(e.message) }
+}
+const robot = () => api('robot').then(drawRobot).catch(() => {})
+
 function drawTalk(rows, waiting) {
   const key = JSON.stringify([rows.length, rows.at(-1), waiting])
   if (key === lastTalk) return
@@ -263,12 +361,38 @@ async function ask(text) {
   loadTalk()
 }
 
+// Alerts. On an iPhone they only work once the app is on the Home Screen
+const worker = 'serviceWorker' in navigator ? navigator.serviceWorker.register('/sw.js').catch(() => null) : Promise.resolve(null)
+const subscribed = async () => (await worker)?.pushManager?.getSubscription() ?? null
+async function drawAlerts() {
+  const sub = await subscribed(), a = await api('alerts')
+  if (sub && !a.phones) await api('alerts', {do: 'add', phone: sub.toJSON()})  // the PC lost its note of this phone
+  $('alerts-on').textContent = sub ? 'Turn off alerts' : 'Turn on alerts'; $('alerts-test').hidden = !sub
+  $('alerts-say').textContent = 'When he needs a hand, and a day and 3 hours before a deadline.' + (a.college_out ? ' Blackboard is signed out, so sign in at the PC or its deadlines will be missed.' : '')
+}
+async function toggleAlerts() {
+  try {
+    const old = await subscribed()
+    if (old) { await old.unsubscribe(); await api('alerts', {do: 'drop', endpoint: old.endpoint}); return note('Alerts are off.') }
+    const w = await worker
+    if (!w?.pushManager) return note('Add the app to your Home Screen and open it from there first.')
+    if (await Notification.requestPermission() !== 'granted') return note('Allow notifications for Jarvis in Settings, then try again.')
+    await navigator.serviceWorker.ready
+    const {key} = await api('alerts')
+    const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+    const sub = await w.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: raw})
+    await api('alerts', {do: 'add', phone: sub.toJSON()})
+    note('Alerts are on.')
+  } catch (e) { note(e.message) } finally { drawAlerts().catch(() => {}) }
+}
+
 const LOAD = {
   today: () => Promise.all([api('plan').then(drawPlan), api('lists').then(drawLists), api('weather').then(w => $('weather').textContent = w.text)]),
-  talk: () => loadTalk(), skills: () => api('skills').then(drawSkills), robot: () => api('lists').then(drawLists),
+  talk: () => loadTalk(), skills: () => api('skills').then(drawSkills), robot: () => Promise.all([api('lists').then(drawLists), robot(), drawAlerts()]),
 }
 const load = () => Promise.resolve(LOAD[page]()).catch(() => {})
 function show(p) {
+  if (p !== 'robot') unwatch()
   page = p
   for (const b of $('nav').children) b.dataset.p === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')
   for (const s of $('main').children) s.hidden = s.id !== 'p-' + p
@@ -280,9 +404,20 @@ $('again').onclick = () => { $('again').disabled = true; api('plan?again=1').the
 $('add').onsubmit = e => { e.preventDefault(); const t = $('add-text').value.trim(); if (t) { $('add-text').value = ''; change('add', 'to-do', t) } }
 $('ask').onsubmit = e => { e.preventDefault(); const t = $('ask-text').value.trim(); if (t && !busy) { $('ask-text').value = ''; ask(t) } }
 $('home').onclick = () => api('home', {}).then(r => { note(r.error || "He's been told. He finishes what he's doing first."); drawNow() }).catch(e => note(e.message))
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { drawNow(); load() } })
+$('alerts-on').onclick = toggleAlerts
+$('alerts-test').onclick = () => api('alerts', {do: 'test'}).then(r => note(r.error || 'Sent.')).catch(e => note(e.message))
+navigator.serviceWorker?.addEventListener('message', e => e.data?.page && show(e.data.page))
+$('watch').onclick = () => watching ? unwatch() : watch()
+$('look').onclick = e => { const n = +e.target.dataset.tilt; if (n) { tilt = Math.max(-20, Math.min(42, tilt + n)); api('tilt', {degrees: tilt}).then(r => r.error && note(r.error)).catch(e => note(e.message)) } }
+$('pad').onclick = e => { const {do: what, n} = e.target.dataset; if (what) move(what === 'stay' ? {do: 'stay'} : {do: what, [what === 'turn' ? 'degrees' : 'cm']: +n}) }
+$('desk').onclick = e => {
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('desk').getScreenCTM().inverse())
+  move({do: 'go', out: Math.round(p.y), right: Math.round(p.x)})
+}
+setInterval(() => { if (!document.hidden && page === 'robot') robot() }, 1000)
+document.addEventListener('visibilitychange', () => { if (document.hidden) unwatch(); if (!document.hidden) { drawNow(); load() } })
 setInterval(() => { if (!document.hidden) { drawNow(); if (page === 'talk') loadTalk()?.catch(() => {}) } }, 5000)
-drawNow(); show('today')
+drawNow(); show(location.hash === '#robot' ? 'robot' : 'today')
 }
 </script>
 </body>

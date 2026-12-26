@@ -290,7 +290,7 @@ class Levels:
         self.floor = min(max(20.0, self.floor * 1.004), max(20.0, level))
         self.bars = [*self.bars[1:], min(1.0, max(0.0, np.log10(max(1.0, level / self.floor)) / 1.5))]
         self.count += 1
-        if self.count % 2:
+        if self.count % 2 or time.monotonic() < getattr(self.cli, "waking", 0.0):  # his eyes are still opening (cozmo_sleep.py)
             return
         big = Image.new("L", (WIDE, HIGH))
         draw = ImageDraw.Draw(big)

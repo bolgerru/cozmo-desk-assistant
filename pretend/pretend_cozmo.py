@@ -52,6 +52,7 @@ parser.add_argument("--seed", type=int, default=1, help="another number, other l
 parser.add_argument("--minutes", type=float, default=6)
 parser.add_argument("--moves", default='[{"do":"stack"},{"do":"home"}]', help="for stack: other moves to try")
 parser.add_argument("--say", nargs="+", action="extend", default=[], metavar="SECONDS=WORDS")
+parser.add_argument("--app", nargs="+", action="extend", default=[], metavar="SECONDS=MOVES", help='orders from the phone app, e.g. \'30=[{"do":"forward","cm":10}]\'')
 parser.add_argument("--lamp", default="0:on", help="for day: when the room is lit, in minutes")
 parser.add_argument("--drain", type=float, default=0.0009, help="for day: volts every quarter second. The real one loses about 0.00004")
 parser.add_argument("--nose", type=float, default=19.0, metavar="MM", help="how much nearer his front he really turns with a block up. 0: he doesn't")
@@ -296,6 +297,16 @@ for number, said in enumerate(ASKED.say):
     li.make_speech(f'Hey Jarvis. {text}', WORK / f'said_{number}.wav')
     CALLS.append((float(after), text, list(li.wav_blocks(WORK / f'said_{number}.wav'))))
 li.on_command = a.orders.hear
+import jarvis_link
+jarvis_link.MAY_MOVE = True  # only here: nothing listens on a port in a pretend run
+
+
+def app_orders() -> None:
+    for after, _, moves in sorted((asked.partition("=") for asked in ASKED.app), key=lambda p: float(p[0])):
+        time.sleep(max(0.0, t0 + float(after) - time.time()))
+        print(f"   [{time.time() - t0:.0f}s] TAPPED in the app: {moves} {a.link.ask(json.loads(moves), False)}, he is really at out {(T[0] + 45) / 10:.0f} right {T[1] / 10:.0f}", flush=True)
+
+
 t0 = time.time()
 
 def moving():
@@ -821,6 +832,7 @@ def day():
 if ASKED.profile:
     import cozmo_profile
     cozmo_profile.start()
+threading.Thread(target=app_orders, daemon=True).start()
 try:
     came_home = {"outing": lambda: outing(ASKED.minutes), "stack": stack, "day": day, "rescue": rescue, "corner": corner, "looks": looks}[ASKED.mode]()
 except BaseException:

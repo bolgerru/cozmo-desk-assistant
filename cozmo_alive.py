@@ -54,6 +54,8 @@ from cozmo_desk import (CHECK_EVERY, FENCE, FRONT_EDGE, HALF_WIDTH, LOGO_BEHIND,
 from cozmo_explore import MAX_TILT, SPEED, Called, StopRun
 from cozmo_face import FaceFinder, Follower
 from cozmo_light import Light
+import cozmo_morning
+from cozmo_morning import Morning
 from cozmo_moods import Moods
 from cozmo_map import MapFeed
 from cozmo_marker import HEAD_ANGLE
@@ -63,6 +65,8 @@ from cozmo_screen import Screen, full
 from cozmo_sleep import Sleeping, asleep
 from owner import NAME
 from cozmo_test import on_cozmo_network
+import jarvis_link
+from jarvis_link import link
 from jarvis_orders import Interpreter, check as orders_check
 from jarvis_rest import EARLIEST
 
@@ -114,7 +118,7 @@ def find_order(heard: str) -> str | None:
     return None
 
 
-DRIVING = {"go", "come_here", "forward", "back", "turn", "face_me", "find_block", "find_blocks", "push_block", "pick_up", "put_down",
+DRIVING = {"morning", "go", "come_here", "forward", "back", "turn", "face_me", "find_block", "find_blocks", "push_block", "pick_up", "put_down",
            "stack", "unstack", "roll_block", "bring_in", "play"}
 WISHES = {"stay": "stay", "keep_looking": "look", "home": "home"}
 
@@ -246,7 +250,7 @@ class Attention:
         self.thread.join(1)
 
 
-class Character(Moods, BlockGames):
+class Character(Moods, Morning, BlockGames):
     """His face, noises, remarks and little movements. Everything here happens with his wheels still, apart from wiggle."""
 
     hooked = False  # --hooked
@@ -325,7 +329,7 @@ class Character(Moods, BlockGames):
             return False
         if not self.attention.heard and self.ears.wake_waiting(listen.WAKE_THRESHOLD):
             self.attention.heard = True
-        return self.attention.heard or HOME_FILE.exists() or listen.timers.ready()
+        return self.attention.heard or HOME_FILE.exists() or listen.timers.ready() or link.waiting()
 
     def do(self, action, *args):
         """Do something, stopping to talk whenever he's called, then have another go at it."""
@@ -436,7 +440,7 @@ class Character(Moods, BlockGames):
                 self.cli.set_backpack_lights_off()
                 self.cli.enable_camera()
             time.sleep(0.5)  # for his camera
-        if self.attention.heard and not self.chat():
+        if link.waiting() or self.attention.heard and not self.chat():
             raise Called
 
     def tell(self, text: str, face: str = "Happiness") -> None:
@@ -448,11 +452,12 @@ class Character(Moods, BlockGames):
 
     def talk(self) -> None:
         """Answer, looking at the owner, and do what he's told. Then stay or keep looking until told otherwise."""
-        if listen.timers.ready() and not self.attention.heard and not HOME_FILE.exists():  # nobody called: a timer has gone off
+        if listen.timers.ready() and not self.attention.heard and not HOME_FILE.exists() and not link.waiting():  # nobody called: a timer has gone off
             try:
                 return self.tell_due()
             except listen.Interrupted:
                 pass  # now they have
+        link.mine = link.waiting() and not self.attention.heard  # from the app: nobody has said anything, so he doesn't listen for a question
         self.attention.heard = False
         was_own, self.own_idea = self.own_idea, False  # what he's told to do, he may talk about
         self.face("Surprise")
@@ -467,23 +472,30 @@ class Character(Moods, BlockGames):
             self.hold = STAY_MINUTES * 60
 
     def talk_and_obey(self) -> None:
-        desk, asked, follow_up = self.desk, not self.answered, False
+        desk, asked, follow_up = self.desk, not self.answered and not link.mine, False
         self.answered = False
-        while asked or orders.wish in ("stay", "look") or (orders.plan and self.ready):
+        while asked or link.waiting() or orders.wish in ("stay", "look") or (orders.plan and self.ready):
             if HOME_FILE.exists():
                 HOME_FILE.unlink(missing_ok=True)
                 desk.say("  called home by the file alive.home")
                 orders.plan, orders.wish, self.unfinished = None, "home", None
                 return
+            if link.waiting() and not asked:
+                orders.plan = orders.wish = None
+                link.give(orders)
+                continue
             if orders.plan and self.ready:
                 try:
                     self.run_plan()
-                    asked = follow_up = True  # he may want something else straight away
+                    asked = follow_up = not link.mine  # he may want something else straight away
                 except (Called, listen.Interrupted):
-                    orders.plan, orders.wish, asked, follow_up = None, None, True, False
+                    orders.plan, orders.wish, asked, follow_up = None, None, self.attention.heard or not link.waiting(), False
                     self.attention.heard = False
                 if orders.wish == "home":
                     return
+                continue
+            if link.mine and orders.wish == "stay" and not asked:
+                asked = self.wait_for_app()
                 continue
             if orders.wish == "look" and self.ready and not self.holding and math.dist(desk.where()[:2], desk.hub) > 60:
                 was_busy, desk.busy = desk.busy, True
@@ -505,13 +517,35 @@ class Character(Moods, BlockGames):
                 if orders.wish != "look" or not self.ready or math.dist((desk.x, desk.y), desk.hub) <= 60:
                     self.wait_for_orders(follower)
 
+    def wait_for_app(self) -> bool:
+        """After an order from the app: stand still with his camera on until the next one. He doesn't turn to look for a face, as whoever is
+        watching wants him to stay as they left him. True if his name was called."""
+        start = time.monotonic()
+        self.cli.enable_camera()
+        while orders.wish == "stay" and not orders.plan and not link.waiting() and not HOME_FILE.exists():
+            time.sleep(0.05)
+            link.nod(self.cli)
+            self.desk.driver.check()  # picked up, or out of battery
+            if self.attention.heard or self.ears.wake_waiting(listen.WAKE_THRESHOLD):
+                self.attention.heard, orders.wish = False, None
+                return True
+            if listen.timers.ready():
+                self.tell_due()
+                self.cli.enable_camera()
+            if 0 < self.cli.battery_voltage < GO_HOME_BELOW or time.monotonic() - start > STAY_MINUTES * 60:
+                orders.wish = None
+        if link.tilted:
+            link.tilted = False
+            self.settle()
+        return False
+
     def wait_for_orders(self, follower: Follower) -> None:
         """Stay, or keep looking, and still answer, until told otherwise."""
         wish, start = orders.wish, time.monotonic()
         while orders.wish == wish and wish in ("stay", "look") and not orders.plan:
             time.sleep(0.05)
             self.desk.driver.check()  # picked up, or out of battery
-            if HOME_FILE.exists():
+            if HOME_FILE.exists() or link.waiting():
                 return  # talk_and_obey() sees to it
             if follower.trouble:
                 raise follower.trouble
@@ -533,6 +567,7 @@ class Character(Moods, BlockGames):
                 orders.wish = None
 
     def answer(self, follow_up: bool = False) -> None:
+        link.mine = False
         lost = orders.finding()
         listen.doing = (f"You have lost your place on the desk and are looking for your charger. {lost} " if lost else DOING) + self.status().replace("Cozmo is", "You are").replace("He doesn't", "You don't").replace(
             "he last", "you last")
@@ -550,7 +585,11 @@ class Character(Moods, BlockGames):
         self.run_plan()
         if orders.wish == "home":
             raise GoHome
-        if orders.wish:
+        if link.mine and orders.wish == "stay":
+            self.attention.heard = self.wait_for_app()
+            if link.waiting() or self.attention.heard:
+                raise Called
+        elif orders.wish:
             with self.watching() as follower:
                 self.wait_for_orders(follower)
         if self.holding and not orders.plan:
@@ -600,7 +639,7 @@ class Character(Moods, BlockGames):
                     worked = getattr(self, "do_" + do)(**{k: v for k, v in move.items() if k != "do"})
                     break
                 except (Called, listen.Interrupted):
-                    if self.answered or HOME_FILE.exists() or do not in RESUMES or not self.chat():
+                    if self.answered or HOME_FILE.exists() or link.waiting() or do not in RESUMES or not self.chat():
                         raise
                     self.desk.say(f"  back to it: {do}")
             if self.holding and do in ("go", "come_here", "forward", "back", "turn") and not self.still_holding():
@@ -961,6 +1000,9 @@ class Character(Moods, BlockGames):
         if self.desk.driver.called():
             raise Called
         self.tell_due()
+        if cozmo_morning.wanted():
+            orders.plan, self.answered = [{"do": "morning"}], True
+            return self.talk()
         self.keep_lane_clear()
         if self.play_time():
             return
@@ -1045,6 +1087,8 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
     me.alone = alone
     desk.unsure = unsure
     night = NightEyes(cli, desk.say)
+    link.attach(cli)
+    link.state = lambda: how_out(cli, desk, me)
     # On the ramp he ignores his name, but what the mic hears is kept, so he answers once he is off it.
     desk.driver.called = me.called
     desk.driver.min_battery = STOP_BELOW
@@ -1182,6 +1226,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
         for _ in range(3):
             cli.stop_all_motors()
             time.sleep(0.1)
+        link.state = how_in
         night.close()
         me.attention.close()
         me.screen.close()
@@ -1287,6 +1332,18 @@ def parked_for() -> float:
         return 0.0
 
 
+def how_in() -> dict:
+    """How he is while he isn't out, for the phone app."""
+    return {"where": orders.where}
+
+
+def how_out(cli, desk, me) -> dict:
+    x, y, heading = desk.x, desk.y, desk.heading
+    return {"where": orders.where, "out": round((x + REAR) / 10, 1), "right": round(y / 10, 1), "facing": round(math.degrees(heading)), "ready": me.ready and not orders.finding(),
+            "holding": me.holding, "doing": "staying" if orders.wish == "stay" else "busy" if link.mine else "", "volts": round(cli.battery_voltage, 2),
+            "blocks": [[n, *(round(v / 10, 1) for v in (b.middle()[0] + REAR, b.middle()[1]))] for n, (b, _) in list(me.known.items()) if n != me.holding]}
+
+
 def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
     """On his charger, holding the connection so he answers at once. True when it's time to go out, False to finish.
 
@@ -1296,10 +1353,11 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
     heard, since = [time.monotonic()], time.monotonic() - parked_for()
     cli.add_handler(pycozmo.event.EvtRobotStateUpdated, lambda *_: heard.__setitem__(0, time.monotonic()))
     notice_charger(cli)
+    link.attach(cli)
     light, next_look, bright, seen = Light(cli), time.monotonic() + 3, 0, None
     was_resting, dozing, sleeping, next_word = listen.rest.resting(), False, Sleeping(cli), time.monotonic() + 30
     felt = time.monotonic()  # when he last felt his charger
-    screen = Screen(cli, lambda: listen.on_show(resting=dozing) or None if dozing or not on_charger(cli) else listen.on_show()
+    screen = Screen(cli, lambda: listen.on_show(resting=dozing) or sleeping.awake() if dozing or not on_charger(cli) else listen.on_show()
                     or (f"{time.localtime().tm_hour}:{time.localtime().tm_min:02d}", round(full(cli.battery_voltage), 1), "", 0, True))  # the time, and how full he is
     listen.loading.rest = cli.clear_screen
     listen.jarvis_home.ready().may_look = lambda: orders.where == "home" and getattr(ears, "over_him", None) is None  # not while he talks
@@ -1333,10 +1391,16 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
                 return True
             print("His quiet time is over, but he stays in.", flush=True)
         was_resting, text = resting, None
+        if link.waiting():
+            link.give(orders)
+            if orders.wish == "out":
+                return True
+        link.keep(cli)
         try:
             text = listen.due_now()
             if text:
-                sleeping.off()
+                sleeping.wake()
+                link.pause(cli)
                 listen.say(cli, ears, text)
                 cli.set_backpack_lights_off()
                 ears.flush()
@@ -1347,8 +1411,20 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
                         return True
                     was_resting = listen.rest.resting()
                     heard[0] = time.monotonic()
-            elif ears.wake_waiting(listen.WAKE_THRESHOLD):
+            elif listen.rest.kind != "quiet" and cozmo_morning.wanted():  # told to be quiet till ten, he is
                 sleeping.off()
+                listen.rest.end()
+                was_resting = False
+                if orders.where == "home" and not stay_in and seen and seen[0] > LIGHT and cli.battery_voltage > GO_HOME_BELOW:
+                    orders.plan = [{"do": "morning"}]
+                    return True
+                cozmo_morning.from_charger(cli, ears)  # too dark to drive
+                cli.set_backpack_lights_off()
+                ears.flush()
+                heard[0] = time.monotonic()
+            elif ears.wake_waiting(listen.WAKE_THRESHOLD):
+                sleeping.wake()
+                link.pause(cli)
                 listen.converse(cli, *brain)
                 ears.flush()
                 if orders.wish == "out":
@@ -1365,11 +1441,6 @@ def home_loop(cli, brain, all_day: bool, stay_in: bool = False) -> bool:
             if text:
                 listen.unsaid(text)
             raise
-        if listen.jarvis_home.just_up():
-            print("The phone came off its charger, so the owner is up.", flush=True)
-            if listen.rest.kind == "night":  # the same as "good morning", but nothing is said: they haven't spoken to him
-                listen.rest.hear("good morning")
-                was_resting = listen.rest.resting()
         if time.monotonic() > next_look:
             next_look = time.monotonic() + (LOOK_EVERY_S if listen.rest.kind == "night" or all_day else 60)
             seen = light.look()
@@ -1553,7 +1624,7 @@ def main() -> int:
         cozmo_desk.PACES, cozmo_desk.PACE_WORTH = (args.pace,), (1.0,)
     first = None
     if args.do:
-        first = orders_check('{"moves":%s,"say":""}' % args.do, extra=("put_aside", "lift_pair", "pyramid"))
+        first = orders_check('{"moves":%s,"say":""}' % args.do, extra=("put_aside", "lift_pair", "pyramid", "morning"))
     if args.practice:  # only from the command line, never by voice
         first = {"moves": [*(first["moves"] if first else ()), {"do": "practice", "what": args.practice}, {"do": "home"}], "say": ""}
     if args.do or args.practice:
@@ -1590,6 +1661,10 @@ def main() -> int:
     listen.on_connect = notice_charger
     listen.on_command, listen.think_order, listen.take_order = orders.hear, orders.think, orders.take
     listen.warm_more = [orders.ai.ready]
+    link.state, link.resting = how_in, listen.rest.resting
+    link.desk = {"fence": [[x / 10, y / 10] for x, y in FENCE], "front": FRONT_EDGE / 10, "right": RIGHT_EDGE / 10, "monitor": [MONITOR_OUT / 10, -MONITOR_LEFT / 10],
+                 "pad": -MOUSE_PAD_LEFT / 10}
+    jarvis_link.start()
     feed = None
     waiting = args.wait or listen.rest.resting()  # told good night before the program was restarted: then he stays put
     try:

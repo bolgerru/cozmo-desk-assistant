@@ -17,7 +17,8 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
 - **Handle blocks.** Finds them by camera, lifts, stacks, unstacks, rolls and carries them, and does chin-ups on one.
 - **Spotify.** Play, pause, skip and "what's playing", with a playbar on his face. He is only a remote control.
 - **Notice you.** Once your phone is paired with the PC, he knows by Bluetooth whether you're about. Coming home, he asks how the exam went or reminds you of something, written afresh each time by a Claude that sees your calendar and lists but never your messages.
-- **Phone app.** A page served by the PC (`start_app.cmd`): your day, your lists, what was said, what he has learned, and typed questions. It is reached
+- **Phone app.** A page served by the PC (`start_app.cmd`): your day, your lists, what was said, what he has learned, typed questions, a live view
+  through his camera, and alerts when he is stuck or a deadline is near. Moving him from it is written but switched off until it has been tested. It is reached
   through [Tailscale](https://tailscale.com), only by your own login: `tailscale serve --bg 47560`. Never use `tailscale funnel`, which is the open internet.
 - **Learn.** Keeps notes of what worked (speed, aim, how far his treads skid) and picks what works best.
 
@@ -62,7 +63,8 @@ This runs the real driving code against a made-up robot and desk. It opens no co
 ## How it is kept safe
 
 - The Claude that can read mail and messages has no web access and can't drive him. The one with the web gets only the words you spoke.
-- Moves come only from what the microphone heard, and pass the fence checks whoever asked for them.
+- Moves come only from what the microphone heard or a button in the owner's phone app, never from a message, an email or a web page, and pass the fence checks whoever asked for them.
+- The app's live camera keeps only the newest picture, in memory, while somebody is watching. His back lights turn red meanwhile.
 - Microphone sound is never saved. The words of what he answered are, on the PC only, for the phone app. Camera pictures go to Claude only when you ask something that needs them. Pictures for finding his way are kept on the PC.
 - If the program driving him dies, `cozmo_guard.py` stops his wheels. His own firmware takes about 5 seconds to notice.
 

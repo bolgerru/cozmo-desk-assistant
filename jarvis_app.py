@@ -1,4 +1,4 @@
-"""The PC's side of the owner's phone app (owner asked). Never connects to Cozmo and never moves him, except that it can call him home.
+"""The PC's side of the owner's phone app (owner asked). Never connects to Cozmo itself: his pictures and the moves go through jarvis_link.py.
 
 Run:  .venv\\Scripts\\python.exe jarvis_app.py          (then http://localhost:47560 on this PC)
 On the phone, at home or away, it is reached through Tailscale, which must be on at both ends:   tailscale serve --bg 47560
@@ -7,10 +7,12 @@ Who gets in: it listens on this PC only, so nothing on the home network or the i
 owner's own devices and says whose they are; anybody else's are refused. Never use "tailscale funnel" for this: that is the open internet.
 
 What it can do: show his logs, the calendar, Blackboard and the lists; change the lists; answer typed questions with the same read-only tools as the
-voice helper; create alive.home; and note when the phone is put on its charger or taken off, which a Shortcuts automation on it sends. It can't send, book or delete anything: that still needs a yes said aloud to him.
+voice helper; show his camera and pass on moves the owner taps, which jarvis_link.py checks (owner asked); create alive.home; and note when the phone is put on its charger or taken off, which a Shortcuts automation on it sends. No Claude here can
+reach his camera or move him. It can't send, book or delete anything: that still needs a yes said aloud to him.
 """
 
 import argparse
+import http.client
 import json
 import re
 import shutil
@@ -26,6 +28,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import cozmo_learn
+import jarvis_alerts
 import jarvis_extras as extras
 import jarvis_home
 import jarvis_talk
@@ -42,12 +45,13 @@ PORT = 47560
 STATE, BATTERY, HOME = HERE / "alive_state.json", HERE / "battery.jsonl", HERE / "alive.home"
 TIMERS, ALARMS, REST = HERE / "timers.json", HERE / "alarms.json", HERE / "jarvis_rest.json"
 STUDY, STUDIED = HERE / "jarvis_study.json", HERE / "study.jsonl"
-FRESH_S = 30 * 60  # how long a look at the calendar and Blackboard stays good. Only ever looked up while the app is open
+FRESH_S = 30 * 60  # how long a look at the calendar and Blackboard stays good. Looked up while the app is open, and for alerts
 AHEAD_DAYS = 60
 PER_HOUR = 30  # questions, to protect the Pro limits
 MEMORY_S = 900
 MODEL = "haiku"
-TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png", ".webmanifest": "application/manifest+json"}
+TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png", ".webmanifest": "application/manifest+json",
+         ".js": "text/javascript; charset=utf-8"}
 
 SYSTEM = fill("""You are Jarvis, OWNER's assistant, answering in his phone app. You are also Cozmo, his small desk robot in OWNER_CITY.
 Be calm, capable and to the point. No jokes, catchphrases or cute remarks. Answer first, in one to five short sentences of plain text: no markdown,
@@ -179,6 +183,23 @@ def ways() -> list[dict]:
     return [{"skill": WAYS[k], "ways": sorted(v, key=lambda w: -w["worked"] / w["tries"])} for k, v in sorted(by.items()) if len(v) > 1]
 
 
+# His camera and moving him: all through jarvis_link.py, inside the program that has him.
+HIM = 47554  # jarvis_link.PORT, which isn't imported as it would bring in everything for the robot
+
+
+def him(method: str, path: str, body: dict | None = None) -> tuple[int, bytes, str]:
+    """Ask the program that has him. (0, ...) if it isn't running."""
+    line = http.client.HTTPConnection("127.0.0.1", HIM, timeout=4)
+    try:
+        line.request(method, path, json.dumps(body) if body is not None else None, {"X-Jarvis": "1"})
+        r = line.getresponse()
+        return r.status, r.read(), r.headers.get("X-Count", "")
+    except (OSError, http.client.HTTPException):
+        return 0, b"", ""
+    finally:
+        line.close()
+
+
 # The calendar and Blackboard. Each look is a Claude run with that one tool, and only the tool's own answer is used, never Claude's words.
 def tool_answers(out: str, tool: str) -> list[dict] | None:
     asked, found = set(), None
@@ -285,6 +306,32 @@ class Plan:
             return {name: {k: v for k, v in mine.items() if k != "tried"} for name, mine in self.got.items()}
 
 
+    def soon(self) -> list[dict]:
+        """Deadlines and exams from the last look, for alerts."""
+        with self.lock:
+            due, exams = self.got["due"]["rows"] or [], [e for e in self.got["events"]["rows"] or [] if e["exam"]]
+        return due + [{"title": e["title"], "due": e["start"], "whole_hour": 9, "exam": True} for e in exams]
+
+    def old(self) -> bool:
+        with self.lock:
+            return time.time() - max(max(m["at"], m.get("tried", 0)) for m in self.got.values()) > jarvis_alerts.LOOK_S
+
+
+def watch_out() -> None:
+    """Alerts, for as long as this program runs."""
+    while True:
+        time.sleep(20)
+        try:
+            if alerts.kept["phones"]:
+                if 8 <= datetime.now().hour < 23 and plan.old():
+                    plan.show()
+                row = last_line(BATTERY)
+                alerts.step(read_json(STATE, {}), row.get("run", 0) + row.get("s", 0), (read_json(REST, {}) or {}).get("kind") == "night", plan.soon())
+        except Exception as e:  # never let one odd thing end them
+            print(f"Alerts: {type(e).__name__}: {e}", flush=True)
+            time.sleep(60)
+
+
 # Typed questions.
 class Talk:
     def __init__(self):
@@ -334,7 +381,7 @@ class Talk:
         return done
 
 
-notes, plan, talk = Notes(), Plan(), Talk()
+notes, plan, talk, alerts = Notes(), Plan(), Talk(), jarvis_alerts.Alerts()
 
 
 def change_list(do: str, name: str, item: str) -> None:
@@ -377,9 +424,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_) -> None:
         pass
 
-    def send(self, code: int, body: bytes, kind: str) -> None:
+    def send(self, code: int, body: bytes, kind: str, *more) -> None:
         self.send_response(code)
-        for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+        for name, value in (*more, ("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                             ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
                             ("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")):
             self.send_header(name, value)
@@ -401,6 +448,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(skills())
             if url.path == "/api/plan":
                 return self.answer(plan.show("again" in get))
+            if url.path == "/api/alerts":
+                return self.answer({"key": alerts.public(), "phones": len(alerts.kept["phones"]), "college_out": signed_out()})
+            if url.path == "/api/robot":
+                code, body, _ = him("GET", "/state")
+                return self.answer(json.loads(body) if code == 200 else {"where": None})
+            if url.path == "/api/eyes" and self.headers.get("X-Jarvis") == "1":  # 204: no newer picture yet. Never kept anywhere
+                code, body, count = him("GET", f"/eyes?after={int(get.get('after', 0))}")
+                return self.send(code, body, "image/jpeg", ("X-Count", count)) if code in (200, 204) else self.answer({"error": "He can't be reached."}, 503)
             if url.path == "/api/weather":
                 return self.answer({"text": extras.today()})
             if url.path == "/api/lists":
@@ -436,6 +491,19 @@ class Handler(BaseHTTPRequestHandler):
                 plugged = {"0": False, "1": True, "false": False, "true": True}[str(got["plugged"]).strip().lower()]
                 jarvis_home.power(plugged)
                 return self.answer({"ok": True, "plugged": plugged})
+            if self.path in ("/api/move", "/api/tilt"):
+                sent = {"moves": got["moves"], "anyway": got.get("anyway") is True} if self.path == "/api/move" else {"degrees": float(got["degrees"])}
+                code, body, _ = him("POST", self.path[4:], sent)
+                return self.answer(json.loads(body) if code == 200 else {"error": "He can't be reached." if code != 400 else "That didn't make sense."})
+            if self.path == "/api/alerts":
+                if got["do"] == "add":
+                    alerts.add(got["phone"])
+                elif got["do"] == "drop":
+                    alerts.drop(str(got["endpoint"]))
+                elif got["do"] == "test":
+                    if not alerts.send("Jarvis", "Alerts are working."):
+                        return self.answer({"error": "The alert didn't get out. Turn alerts off and on again."})
+                return self.answer({"ok": True})
             if self.path == "/api/home":
                 if now()["state"] != "out":
                     return self.answer({"error": "He isn't out just now."})
@@ -459,6 +527,7 @@ def main() -> int:
     except OSError:
         print("The app is already running.")
         return 3
+    threading.Thread(target=watch_out, daemon=True).start()
     print(f"The app is at http://localhost:{args.port} on this PC. Ctrl+C stops it.", flush=True)
     try:
         server.serve_forever()
