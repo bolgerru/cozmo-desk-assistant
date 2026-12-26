@@ -6,6 +6,9 @@ Playing on another device, playing something by name, the volume and liking a so
 That opens Spotify's own page in the browser, where the owner says yes. No password comes near this program. The key it gets back is kept in
 spotify.json, locked by Windows to this user of this PC. Without --link this only prints what is playing. No robot either way.
 
+If it can't tell whether the owner wants the music on headphones or speakers, he asks, and jarvis_speaker.py switches the PC's sound over (they asked).
+He doesn't ask when they said which, when they chose one or had music on here within the last hour, or when something else is already sounding, such as a game.
+
 All by fixed rules, from what the mic heard. Song names come from outside, so they are shown and spoken but never given to Claude.
 """
 
@@ -31,6 +34,8 @@ from typing import NamedTuple
 
 from PIL import Image, ImageDraw
 
+import jarvis_speaker as speaker
+
 SAVED = Path(__file__).with_name("spotify.json")
 BACK = "http://127.0.0.1:8898/callback"  # to be entered in the owner's app on developer.spotify.com exactly like this
 SCOPES = "user-read-playback-state user-modify-playback-state playlist-read-private user-library-modify"
@@ -38,6 +43,9 @@ API, ACCOUNTS = "https://api.spotify.com/v1", "https://accounts.spotify.com"
 PLAYING_S, IDLE_S = 10, 45  # how often to ask the Web API. It counts requests, and he works out the time in between himself
 NEWS_S = 8  # out on the desk, a new song is on his face for this long. Then his eyes come back
 PAUSED_S = 60  # how long a paused song stays on his face
+SURE_S = 3600  # how long he takes it that the owner still wants the same speaker or headphones
+ASKED_S = 40  # how long "headphones or speakers?" waits for its answer, his own talking included
+LOUDER_S = 60  # this soon after he was told something about music, a bare "louder" is about the music and not his voice
 
 LINK_FIRST = "I can only do that once Spotify is linked to me."
 NOTHING = "Nothing's playing on Spotify."
@@ -67,6 +75,7 @@ class Here:
 
     def __init__(self):
         self.song, self.loop, self.manager, self.failed = None, asyncio.new_event_loop(), None, False
+        self.last_on = 0.0  # time.time() when something last played here
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self) -> None:
@@ -84,6 +93,8 @@ class Here:
         while True:
             try:
                 self.song = await self.look()
+                if self.song and self.song.playing:
+                    self.last_on = time.time()
             except Exception:  # Spotify was closed just then
                 self.song = None
             await asyncio.sleep(1)
@@ -221,13 +232,21 @@ class Web:
     def devices(self) -> list[dict]:
         return [d for d in (self.ask("GET", "/me/player/devices") or {}).get("devices", []) if d.get("id") and not d.get("is_restricted")]
 
-    def start(self, body: dict | None = None) -> None:
-        """Play this, or carry on. If nothing is active, on a computer if there is one."""
+    def best(self, here: bool = False) -> dict:
+        """What to play on: whatever is active, or else a computer if there is one. here: this PC if it can."""
         found = self.devices()
         if not found:
             raise Trouble("Spotify isn't open anywhere. Open it on something first.")
-        best = next((d for d in found if d["is_active"]), None) or next((d for d in found if d["type"] == "Computer"), found[0])
-        self.ask("PUT", "/me/player/play", {"device_id": best["id"]}, body)
+        return (next((d for d in found if here and this_pc(d)), None) or next((d for d in found if d["is_active"]), None)
+                or next((d for d in found if d["type"] == "Computer"), found[0]))
+
+    def start(self, body: dict | None = None, here: bool = False) -> None:
+        """Play this, or carry on."""
+        self.ask("PUT", "/me/player/play", {"device_id": self.best(here)["id"]}, body)
+
+
+def this_pc(device: dict) -> bool:
+    return (device.get("name") or "").lower() == socket.gethostname().lower()
 
 
 def keep(client_id: str, refresh: str) -> None:
@@ -237,7 +256,7 @@ def keep(client_id: str, refresh: str) -> None:
 # What he understands. Only whole sentences: the rest goes on to the other rules and to Claude.
 MUSIC = r"(the |this |that |my )?(music|song|track|tune|spotify|playlist|album|podcast)"
 PAUSE = rf"(pause|stop|turn off|cut|kill)( playing)? {MUSIC}|(?P<bare>pause( it| that)?)"
-PLAY = rf"(play|resume|unpause|start|continue|put on|turn on)( playing)? (some )?{MUSIC}( again| back on)?|(put|turn) {MUSIC} (back )?on|(?P<bare>resume|unpause|unpause it|keep playing)"
+PLAY = rf"(play|resume|unpause|start|continue|put on|turn on)( playing)? (some )?{MUSIC}( again| back on)?|(put|turn) (some )?{MUSIC} (back )?on|(?P<bare>resume|unpause|unpause it|keep playing)"
 NEXT = rf"(play |go to )?(the )?next (song|track|tune|one)|(skip|change) {MUSIC}|(?P<bare>next|skip|skip (it|this|that|this one|that one))"
 LAST = r"(play |go (back )?to )?(the )?(previous|last) (song|track|tune|one)|go back a (song|track)"
 AGAIN = r"(play|start) (it|that|this|the song|that song|this song) (again|over|from the (start|beginning))|restart (the|this) (song|track)"
@@ -248,6 +267,9 @@ VOLUME = (rf"(turn|put) {MUSIC} (?P<way>up|down)( (a (bit|little)|a lot))?|(turn
           rf"|{MUSIC} (?P<way3>louder|quieter)|(set |put |turn )?{MUSIC}( volume)? (to |at )?(?P<level>\d{{1,3}})( percent|%)?")
 LIKE = r"(like|save|heart|add) (this|that|the) (song|track|tune)( to my (likes|liked songs|library))?|(like|save|add) (this|that|it) to my (likes|liked songs)"
 MOVE = r"(play|put|move|switch|transfer) (it|this|that|the music|the song|spotify|music)( over)? (on|to|onto) (?P<device>.+)"
+PUT_ON = rf"(?P<rest>.+?) (on|through|out of|over|from) {speaker.THE}{speaker.SPOT}"  # "play some jazz on my headphones"
+IT_UP = rf"(turn|crank|bring|put) it (?P<up>up|down){speaker.STEP}"
+LOUDER = r"((a (little )?(bit|little)|a lot|much) )?(?P<up>louder|quieter)"
 QUEUE = r"(queue|queue up|add) (?P<what>.+?)( to (the|my) queue| next)?"
 ASKED = r"(play|put on) (me )?(?P<what>.+?)( on spotify)?"
 KINDS = {"Smartphone": ("phone", "mobile", "iphone", "android"), "Computer": ("pc", "computer", "laptop", "desktop", "here"),
@@ -264,6 +286,8 @@ def plainly(heard: str) -> str:
 class Player:
     def __init__(self):
         self.here, self.web, self.news, self.shown, self.stopped = Here(), None, 0.0, "", 0.0
+        self.asked = None  # (when, what he was told to play), while he waits to hear which speaker
+        self.chosen, self.to_here, self.talked = 0.0, False, 0.0  # when the owner last said which, whether that's for what he's doing now, and the last word about music
 
     def song(self) -> Song | None:
         here, there = self.here.song, self.web.song if self.web else None
@@ -318,9 +342,74 @@ class Player:
         if self.web and not self.web.keys and SAVED.exists():  # linked since he was started
             self.web = Web()
         try:
-            return self.obey(text) if text else None
-        except Trouble as e:
-            return str(e)
+            said = self.sort_out(text) if text else None
+        except (Trouble, speaker.NoSound) as e:
+            said = str(e)
+        finally:
+            self.to_here = False
+        if said:
+            self.talked = time.time()
+        return said
+
+    def sort_out(self, text: str) -> str | None:
+        """Anything about which speaker comes first, then the music itself."""
+        asked, self.asked = self.asked, None
+        if asked and time.time() - asked[0] < ASKED_S:
+            if m := re.fullmatch(speaker.ANSWER, text):
+                return self.use(m["spot"], asked[1])
+            if re.fullmatch(speaker.SAME, text):
+                self.chosen = time.time()
+                return self.obey(asked[1])
+        now = self.song()
+        on = bool(now and now.playing)
+        if on and (m := re.fullmatch(IT_UP, text) or time.time() - self.talked < LOUDER_S and re.fullmatch(LOUDER, text)):
+            size = re.search(r"\b(a lot|much)\b", text) and " a lot" or re.search(r"\b(bit|little|touch)\b", text) and " a bit" or ""
+            return self.obey(f"turn the music {'up' if m['up'] in ('up', 'louder') else 'down'}{size}")
+        if m := speaker.match(speaker.USE, text) or speaker.match(speaker.WEARING, text):
+            if speaker.kind(m["spot"]) != "monitor" or speaker.pick(m["spot"], speaker.outputs()):
+                starts = text.startswith("play ") or re.match(r"put (the |my |some )?(music|tunes|song|spotify)\b", text)
+                return self.use(m["spot"], "play the music" if starts else None, text)
+        if (m := re.fullmatch(PUT_ON, text)) and (re.fullmatch(PLAY, m["rest"]) or re.fullmatch(ASKED, m["rest"])) and not NOT_MUSIC.search(m["rest"]):
+            if self.web and self.web.keys or re.fullmatch(PLAY, m["rest"]):
+                return self.use(m["spot"], m["rest"])
+        return speaker.hear(text) or self.obey(text)
+
+    def use(self, spot: str, then: str | None, text: str = "") -> str | None:
+        """Switch the PC's sound to the headphones or the speakers, and then do what he was asked to play, if anything."""
+        among = speaker.outputs()
+        it = speaker.pick(spot, among)
+        if it is None:  # not one of this PC's: Spotify may know a speaker of its own
+            if text and self.web and self.web.keys and (found := self.known(re.sub(r"s$", "", spot))):
+                return self.move_to(found)
+            return speaker.missing(spot, among)
+        if not it.current:
+            speaker.switch(it)
+        self.chosen, self.to_here = time.time(), True
+        words, note, now = speaker.label(it, among), speaker.quiet_note(it, among), self.song()
+        if then:
+            if now and now.playing and re.fullmatch(PLAY, then):
+                then = None
+            else:
+                return (self.obey(then) or "I couldn't play that.") + note
+        if now and now.playing and now.where and re.search(r"\b(music|song|spotify|play|it)\b", text or "music"):  # it's on his phone, say, so bring it here too
+            self.move_to(self.web.best(here=True))
+            return f"The music's now on the {words}." + note
+        return f"The sound's {'already' if it.current else 'now'} on the {words}." + note
+
+    def unsure(self, text: str, remote: bool) -> str | None:
+        """"Headphones or speakers?", if music is about to start on this PC and it isn't clear which. remote: Spotify's own account decides where it plays."""
+        if self.to_here or time.time() - max(self.chosen, self.here.last_on) < SURE_S:
+            return None
+        try:
+            among = speaker.outputs()
+            if len(among) < 2 or speaker.sounding(speaker.current(among)):
+                return None
+        except speaker.NoSound:  # never a reason not to play
+            return None
+        if remote and not this_pc(self.web.best()):
+            return None
+        self.asked = (time.time(), text)
+        return speaker.question(among)
 
     def obey(self, text: str) -> str | None:
         now, linked = self.song(), bool(self.web and self.web.keys)
@@ -339,9 +428,17 @@ class Player:
             if now is None:
                 if not linked:
                     return "Spotify isn't open on this PC."
-                self.web.start()
+                if ask := self.unsure(text, True):
+                    return ask
+                self.web.start(here=self.to_here)
                 self.web.wake.set()
                 return "Playing."
+            if now.where and self.to_here:
+                self.web.start(here=True)
+                self.web.wake.set()
+                return "Playing."
+            if not now.where and (ask := self.unsure(text, False)):
+                return ask
             if not self.do("play", "PUT", "/me/player/play"):
                 return "Spotify wouldn't start."
             return f"Playing {self.named()}"
@@ -363,14 +460,18 @@ class Player:
             done = self.here.tell("change_shuffle_active", want) if not now.where else self.web.ask("PUT", "/me/player/shuffle", {"state": str(want).lower()}) is None
             return f"Shuffle's {'on' if want else 'off'}." if done else "Spotify wouldn't change that."
         if m := re.fullmatch(VOLUME, text):
-            if not linked:
+            step = speaker.step(text) * (1 if "up" in text.split() or "louder" in text else -1)
+            here = bool(now and not now.where)
+            if not linked and not here:
                 return LINK_FIRST
-            way = m["way"] or m["way2"] or m["way3"]
-            was = ((self.web.ask("GET", "/me/player") or {}).get("device") or {}).get("volume_percent")
-            if m["level"] is None and was is None:
-                return "I can't change the volume on that one."
-            step = 10 if re.search(r"\b(bit|little)\b", text) else 35 if "lot" in text else 20
-            level = max(0, min(100, int(m["level"]) if m["level"] else was + (step if way in ("up", "louder") else -step)))
+            was = ((self.web.ask("GET", "/me/player") or {}).get("device") or {}).get("volume_percent") if linked else None
+            if was is None or here and m["level"] is None and was >= 100 and step > 0:  # Spotify can't, or is as loud as it goes, so the PC's own volume
+                if not here:
+                    return "I can't change the volume on that one."
+                among = speaker.outputs()
+                it = speaker.current(among)
+                return speaker.louder(it, among, int(m["level"]) if m["level"] else it.level + step)
+            level = max(0, min(100, int(m["level"]) if m["level"] else was + step))
             self.web.ask("PUT", "/me/player/volume", {"volume_percent": level})
             return f"Music at {level} percent."
         if re.fullmatch(LIKE, text) and now:
@@ -384,7 +485,7 @@ class Player:
         if (m := re.fullmatch(MOVE, text)) and not NOT_MUSIC.search(text):
             named = re.sub(r"^(my|the) ", "", m["device"])
             if any(named in words for words in KINDS.values()) or re.search(r"\b(music|song|spotify)\b", text):  # "it" may be a block
-                return self.move(named) if linked else LINK_FIRST if now else None
+                return self.move(named, text) if linked else LINK_FIRST if now else None
         if NOT_MUSIC.search(text):
             return None
         if linked and (m := re.fullmatch(QUEUE, text)) and ("queue" in text or text.endswith(" next")):
@@ -396,21 +497,32 @@ class Player:
         if m := re.fullmatch(ASKED, text):
             if not linked:
                 return LINK_FIRST if "spotify" in text or " by " in text or "playlist" in text else None
+            if not (now and now.playing) and (ask := self.unsure(text, True)):
+                return ask
             body, said = self.find(m["what"])
             body.pop("track", None)
-            self.web.start(body)
+            self.web.start(body, self.to_here)
             self.web.wake.set()
             return said
         return None
 
-    def move(self, asked: str) -> str:
-        found = self.web.devices()
-        best = next((d for d in found if asked in d["name"].lower() or asked in KINDS.get(d["type"], ())), None)
+    def known(self, asked: str) -> dict | None:
+        """One of the things Spotify is open on, by its name or what sort of thing it is."""
+        return next((d for d in self.web.devices() if asked in d["name"].lower() or asked in KINDS.get(d["type"], ())), None)
+
+    def move(self, asked: str, text: str) -> str:
+        best = self.known(asked)
         if best is None:
+            found = self.web.devices()
             return f"I can only see {' and '.join(d['name'] for d in found)}." if found else "Spotify isn't open on anything else."
+        if this_pc(best) and (ask := self.unsure(text, False)):
+            return ask
+        return self.move_to(best)
+
+    def move_to(self, best: dict) -> str:
         self.web.ask("PUT", "/me/player", body={"device_ids": [best["id"]], "play": True})
         self.web.wake.set()
-        return f"Moved to {best['name']}."
+        return f"Moved to {'this PC' if this_pc(best) else best['name']}."
 
     def face(self, out: bool = False) -> Image.Image | None:
         """The playbar, if it should be on his face now. out: he's driving about, so only for a moment when the song changes."""

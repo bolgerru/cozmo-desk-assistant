@@ -16,6 +16,7 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
 - **Get about.** Parks himself by reading the logo on his charger with his camera, and stays inside a fence worked out from your desk's measurements.
 - **Handle blocks.** Finds them by camera, lifts, stacks, unstacks, rolls and carries them, and does chin-ups on one.
 - **Spotify.** Play, pause, skip and "what's playing", with a playbar on his face. He is only a remote control.
+  Asks "headphones or speakers?" when he can't tell, switches the PC's sound over, and sets how loud each is.
 - **Notice you.** Once your phone is paired with the PC, he knows by Bluetooth whether you're about. Coming home, he asks how the exam went or reminds you of something, written afresh each time by a Claude that sees your calendar and lists but never your messages.
 - **Phone app.** A page served by the PC (`start_app.cmd`): your day, your lists, what was said, what he has learned, typed questions, a live view
   through his camera, and alerts when he is stuck or a deadline is near. Moving him from it is written but switched off until it has been tested. It is reached
