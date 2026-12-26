@@ -1,0 +1,25 @@
+# Private or made while running. Nothing here belongs on GitHub.
+.venv/
+__pycache__/
+owner.json
+spotify.json
+*.json
+!owner.example.json
+*.jsonl
+*.log
+*.png
+*.jpg
+*.gif
+*.pdf
+*.wav
+*.mp3
+*.stop
+*.home
+camera_log/
+block_pictures/
+voice_samples/
+models/*
+!models/block_symbols.npz
+!models/wake/
+models/wake/*
+!models/wake/jarvis.npz
