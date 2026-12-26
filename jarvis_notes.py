@@ -23,11 +23,11 @@ POLITE = r"^\W*(?:(?:hey |ok(?:ay)? )?jarvis\W+)?(?:(?:and|also|then|ok(?:ay)?|s
 KEEP = re.compile(POLITE + r"(?:remember|make a note|take a note|note down|note|don't forget)\b\W*(?:that|of|down)?\b\W*(.+)", re.IGNORECASE)
 NOT_KEEP = re.compile(r"^(when|what|where|who|how|why|if|the time|me|us)\b", re.IGNORECASE)
 FORGET = re.compile(POLITE + r"forget\b\W*(.+)", re.IGNORECASE)
-NAME = r"(?:(?:my|the|our|a)\s+)?(?:([\w'-]+(?:\s[\w'-]+)?)\s+)?list"
-ADD = re.compile(POLITE + r"(?:add|put|stick|pop|write)\s+(.+?)\s+(?:to|on|onto|in)\s+" + NAME + r"\b", re.IGNORECASE)
-OFF = re.compile(POLITE + r"(?:take|cross|tick|remove|delete|scratch|strike|check)\s+(?:off\s+)?(.+?)\s+(?:off|from|on)\s+(?:of\s+)?" + NAME + r"\b", re.IGNORECASE)
-CLEAR = re.compile(POLITE + r"(?:clear|empty|wipe|delete)\s+(?:out\s+)?" + NAME + r"\b", re.IGNORECASE)
-READ = re.compile(r"\b(?:what(?:'s| is| do i have| have i got)|read(?: me| out)?|tell me|anything|show me)\b.*?\b(?:on |in )?" + NAME + r"\b", re.IGNORECASE)
+LIST = r"(?:(?:my|the|our|a)\s+)?(?:([\w'-]+(?:\s[\w'-]+)?)\s+)?list"
+ADD = re.compile(POLITE + r"(?:add|put|stick|pop|write)\s+(.+?)\s+(?:to|on|onto|in)\s+" + LIST + r"\b", re.IGNORECASE)
+OFF = re.compile(POLITE + r"(?:take|cross|tick|remove|delete|scratch|strike|check)\s+(?:off\s+)?(.+?)\s+(?:off|from|on)\s+(?:of\s+)?" + LIST + r"\b", re.IGNORECASE)
+CLEAR = re.compile(POLITE + r"(?:clear|empty|wipe|delete)\s+(?:out\s+)?" + LIST + r"\b", re.IGNORECASE)
+READ = re.compile(r"\b(?:what(?:'s| is| do i have| have i got)|read(?: me| out)?|tell me|anything|show me)\b.*?\b(?:on |in )?" + LIST + r"\b", re.IGNORECASE)
 BUY = re.compile(POLITE + r"what (?:do i|have i|did i)(?: still)? (?:need|got|have|want) to (?:buy|get (?:in|from) the shops?)\W*$", re.IGNORECASE)
 UNDO = re.compile(POLITE + r"(?:undo (?:that|it)|put (?:that|it|them) back)\W*$", re.IGNORECASE)
 SMALL = set("a an the my your to of on in at for is was are and that about it i you me with thing one".split())
@@ -58,6 +58,18 @@ class Notes:
         self.path, self.lock, self.before = path, threading.Lock(), None
         self.latest = None, 0.0  # the list last talked about, and when, for "add oat milk to it"
         self.kept, self.lists = [], {}  # [when, what he said], name -> items
+        self.read_at = None  # the file as it was when last read, as the phone app (jarvis_app.py) and his own program both change it
+        self.fresh()
+
+    def fresh(self) -> None:
+        """Read the file again if the other program has changed it."""
+        try:
+            stamp = self.path.stat().st_mtime_ns if self.path else None
+        except OSError:
+            return
+        if stamp == self.read_at:
+            return
+        path, self.read_at = self.path, stamp
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.kept = [[float(when), str(what)] for when, what in saved["kept"]]
@@ -76,6 +88,7 @@ class Notes:
             fresh = self.path.with_suffix(".new")
             fresh.write_text(json.dumps({"kept": self.kept, "lists": self.lists}, indent=1, ensure_ascii=False), encoding="utf-8")
             fresh.replace(self.path)
+            self.read_at = self.path.stat().st_mtime_ns
 
     def which(self, name: str | None) -> str:
         """The list he means. "My list" is the to-do list."""
@@ -93,6 +106,7 @@ class Notes:
         """What to answer, if this was about his notes or lists. None if it wasn't."""
         text = " ".join(text.replace("’", "'").split())
         with self.lock:
+            self.fresh()
             return self.undo(text) or self.on_list(text) or self.remember(text) or self.forget(text)
 
     def undo(self, text: str) -> str | None:
@@ -147,6 +161,25 @@ class Notes:
             return f"On your {name} list: {spoken(items[:10])}" + (f", and {len(items) - 10} more." if len(items) > 10 else ".")
         return None
 
+    # For the phone app's buttons.
+    def show(self) -> dict:
+        with self.lock:
+            self.fresh()
+            return {"lists": self.lists, "kept": self.kept}
+
+    def put(self, name: str, item: str) -> None:
+        with self.lock:
+            self.fresh()
+            had, item = self.lists.get(name, []), item[:MAX_CHARS]
+            if len(had) < MAX_ITEMS and item.lower() not in [h.lower() for h in had] and not (SECRET.search(item) and re.search(r"\d", item)):
+                self.change(self.kept, {**self.lists, name: had + [item]})
+
+    def take_off(self, name: str, item: str) -> None:
+        with self.lock:
+            self.fresh()
+            if item in self.lists.get(name, []):
+                self.change(self.kept, {**self.lists, name: [i for i in self.lists[name] if i != item]})
+
     def clear(self, name: str) -> str:
         if not self.lists.get(name):
             return f"Your {name} list is already empty."
@@ -190,6 +223,7 @@ class Notes:
 
     def for_claude(self) -> str:
         """What the main Claude run is shown. Never for the web, look or orders runs."""
+        self.fresh()
         told = []
         if self.kept:
             told.append(f"Things {NAME} asked you to remember, in his words:\n" + "\n".join(

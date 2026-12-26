@@ -73,7 +73,7 @@ def tomorrow(events, now: datetime | None = None) -> str:
 def day(events=None, notes=None, now: datetime | None = None) -> str:
     now = now or datetime.now()
     parts = [DAYS.get((now.day, now.month), ""), f"It's {now:%A}.", extras.today(), calendar(events, now)]
-    todo = notes.lists.get("to-do", []) if notes else []
+    todo = notes.show()["lists"].get("to-do", []) if notes else []
     if todo:
         parts.append(f"On your to-do list: {listed(todo)}.")
     return " ".join(p for p in parts if p)

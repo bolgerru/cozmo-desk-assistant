@@ -56,6 +56,7 @@ import jarvis_extras as extras
 import jarvis_day
 import jarvis_alarms
 import jarvis_quick
+import jarvis_talk
 import jarvis_tricks
 from jarvis_volume import Volume
 from jarvis_wake import DOUBT, SURE, Wake, after_name, called
@@ -499,6 +500,7 @@ def say(cli, ears, text: str, card: dict | None = None) -> bool:
     image = cozmo_screen.card(card) if card else None
     print(f"Jarvis: {text}", flush=True)
     last_said = text
+    jarvis_talk.said(text)
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "answer.wav"
         try:
@@ -589,6 +591,7 @@ def one_turn(cli, ears, whisper, claude: str, history: deque, asked: deque, foll
         return answer_one(cli, ears, whisper, claude, history, asked, follow_up)
     finally:
         loading.stop()
+        jarvis_talk.heard(None)  # what he didn't answer isn't kept
         let_go()  # whatever wasn't needed
 
 
@@ -618,6 +621,7 @@ def answer_one(cli, ears, whisper, claude: str, history: deque, asked: deque, fo
         print("(That was his own voice.)", flush=True)
         return False
     last_heard = question or ""
+    jarvis_talk.heard(question)
     if question:
         spoken_to = time.time()
     if question and re.fullmatch(r"\W*(hey|hi)?\W*jarvis\W*", question, re.IGNORECASE):
@@ -685,6 +689,7 @@ def answer_one(cli, ears, whisper, claude: str, history: deque, asked: deque, fo
                 if jarvis_hear.just_hush(more):
                     return False
                 question = f"{question.rstrip(' .?!,')}, {more}"
+                jarvis_talk.heard(question)
                 pool.shutdown(wait=False)  # what he was thinking is out of date
                 pool = ThreadPoolExecutor(2)
             plan = planning.result() if planning else None
@@ -869,7 +874,8 @@ def unsaid(text: str) -> None:
 def hushed() -> bool:
     """Whether to say nothing of his own accord: told to be quiet, or out by himself in the morning before anybody has spoken to him, as the owner
     may still be asleep in the same room. Timers, reminders and answers are still spoken."""
-    return rest.resting() or time.localtime().tm_hour < jarvis_day.QUIET_UNTIL and time.time() - spoken_to > 6 * 3600 and not jarvis_day.greeted()
+    return rest.resting() or time.localtime().tm_hour < jarvis_day.QUIET_UNTIL and time.time() - spoken_to > 6 * 3600 and not jarvis_day.greeted() \
+        and not jarvis_home.up()
 
 
 def silent() -> bool:

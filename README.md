@@ -17,6 +17,8 @@ Not connected with Anki, Digital Dream Labs, Spotify or Anthropic.
 - **Handle blocks.** Finds them by camera, lifts, stacks, unstacks, rolls and carries them, and does chin-ups on one.
 - **Spotify.** Play, pause, skip and "what's playing", with a playbar on his face. He is only a remote control.
 - **Notice you.** Once your phone is paired with the PC, he knows by Bluetooth whether you're about. Coming home, you hear what you missed.
+- **Phone app.** A page served by the PC (`start_app.cmd`): your day, your lists, what was said, what he has learned, and typed questions. It is reached
+  through [Tailscale](https://tailscale.com), only by your own login: `tailscale serve --bg 47560`. Never use `tailscale funnel`, which is the open internet.
 - **Learn.** Keeps notes of what worked (speed, aim, how far his treads skid) and picks what works best.
 
 ## Warning: he can fall off your desk
@@ -61,7 +63,7 @@ This runs the real driving code against a made-up robot and desk. It opens no co
 
 - The Claude that can read mail and messages has no web access and can't drive him. The one with the web gets only the words you spoke.
 - Moves come only from what the microphone heard, and pass the fence checks whoever asked for them.
-- Microphone sound is never saved. Camera pictures go to Claude only when you ask something that needs them. Pictures for finding his way are kept on the PC.
+- Microphone sound is never saved. The words of what he answered are, on the PC only, for the phone app. Camera pictures go to Claude only when you ask something that needs them. Pictures for finding his way are kept on the PC.
 - If the program driving him dies, `cozmo_guard.py` stops his wheels. His own firmware takes about 5 seconds to notice.
 
 Codes such as `r84` or `a17` in the comments are numbers of test runs.

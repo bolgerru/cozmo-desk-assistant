@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#0e1113">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#16191b);--card:light-dark(#fff,#1f2427);--ink:light-dark(#15191b,#eef1f1);--soft:light-dark(#59636a,#a3adb2);
+--line:light-dark(#dfe2e0,#31383c);--face:#0e1113;--eye:#62d6e8;--act:light-dark(#0b6f82,#62d6e8);--on-act:light-dark(#fff,#0e1113);--bad:light-dark(#b3261e,#ff9a8f)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+h1,h2,p,ul{margin:0;padding:0}
+h2{font-size:20px;line-height:1.2;margin:28px 0 10px;font-weight:650}
+.soft{color:var(--soft);font-size:14px}
+.bad{color:var(--bad)}
+main{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.page{padding:0 max(18px,env(safe-area-inset-right)) 28px max(18px,env(safe-area-inset-left));max-width:720px;margin:auto}
+[hidden]{display:none!important}
+
+/* His face, as it looks on him */
+#face{background:var(--face);color:#eef1f1;padding:calc(env(safe-area-inset-top) + 20px) 22px 20px;display:flex;align-items:center;gap:20px;flex:none}
+#eyes{display:flex;gap:9px;align-items:center;height:56px;flex:none}
+#eyes i{width:33px;height:47px;border-radius:10px;background:var(--eye);transition:height .3s,border-radius .3s;animation:blink 6s infinite}
+#eyes.shut i{height:7px;border-radius:4px;animation:none}
+#eyes.stuck i{height:26px;border-radius:4px 4px 12px 12px;animation:none}
+#eyes.unknown i{background:#4b565c;height:26px;animation:none}
+@keyframes blink{0%,96%,100%{transform:scaleY(1)}98%{transform:scaleY(.08)}}
+#face h1{font-size:22px;line-height:1.15;font-weight:650}
+#face p{color:#b1bbc0;font-size:14px;margin-top:4px}
+
+ul{list-style:none}
+.rows{background:var(--card);border-radius:14px;overflow:hidden}
+.rows>li{padding:12px 16px;display:flex;gap:14px;align-items:baseline}
+.rows>li+li{border-top:1px solid var(--line)}
+.rows .when{flex:none;width:76px;font-variant-numeric:tabular-nums;font-weight:600;font-size:15px}
+.rows .what{flex:1;overflow-wrap:anywhere}
+.rows .what .soft{display:block}
+.done .what>span:first-child{text-decoration:line-through;color:var(--soft)}
+.day{font-weight:650;margin:16px 0 6px;font-size:15px}
+.empty{color:var(--soft);padding:4px 0}
+.bar{display:flex;gap:8px;margin-top:10px}
+input{flex:1;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px}
+.go{background:var(--act);color:var(--on-act);border-radius:12px;padding:0 18px;font-weight:600;flex:none}
+.go:disabled{opacity:.5}
+.quiet{color:var(--act);font-weight:600;padding:0 4px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.tick{width:26px;height:26px;min-height:26px;border:2px solid var(--soft);border-radius:50%;flex:none;align-self:center;position:relative}
+.tick::after{content:"";position:absolute;inset:-11px}
+.rows>li.item{align-items:center}
+
+/* What he can do */
+.skill{padding:14px 16px;display:block!important}
+.skill .top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.skill b{font-weight:600}
+.skill b::first-letter{text-transform:uppercase}
+.goes{display:flex;gap:5px;margin:9px 0 7px}
+.goes i{flex:0 1 22px;height:12px;border-radius:4px;border:2px solid var(--act)}
+.goes i.ok{background:var(--act)}
+.big{display:flex;gap:26px;margin-top:20px;flex-wrap:wrap}
+.big div{font-size:14px;color:var(--soft)}
+.big strong{display:block;font-size:32px;line-height:1.1;color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
+
+/* Talking */
+#talk{display:flex;flex-direction:column;gap:8px;padding-top:18px}
+.said{max-width:86%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.you{align-self:flex-end;background:var(--act);color:var(--on-act)}
+.he{align-self:flex-start;background:var(--card)}
+.stamp{align-self:center;color:var(--soft);font-size:13px;margin-top:12px}
+#asking{flex:none;padding:10px max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left));border-top:1px solid var(--line);background:var(--bg)}
+#asking form{display:flex;gap:8px;max-width:720px;margin:auto}
+
+nav{flex:none;display:flex;border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;min-height:54px;font-size:15px;color:var(--soft);font-weight:600}
+nav button[aria-current]{color:var(--act);box-shadow:inset 0 3px var(--act)}
+#note{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;max-width:500px;margin:auto}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header id="face"><div id="eyes" class="unknown" aria-hidden="true"><i></i><i></i></div><div><h1 id="how">Finding Jarvis</h1><p id="more"></p></div></header>
+<main id="main">
+  <section class="page" id="p-today">
+    <p id="weather" class="soft" style="margin-top:18px"></p>
+    <div class="head"><h2>Deadlines</h2><button class="quiet" id="again">Refresh</button></div>
+    <div id="due"></div>
+    <h2>Calendar</h2><div id="events"></div>
+    <h2>To do</h2><ul class="rows" id="todo"></ul>
+    <form class="bar" id="add"><input id="add-text" placeholder="Add to your to-do list" autocomplete="off" aria-label="New to-do"><button class="go">Add</button></form>
+    <div id="others"></div>
+  </section>
+  <section class="page" id="p-talk" hidden><div id="talk"></div></section>
+  <section class="page" id="p-skills" hidden>
+    <div class="big" id="totals"></div>
+    <p id="myday" style="margin-top:18px"></p>
+    <h2>What he can do</h2><p class="soft" style="margin-bottom:10px">Each mark is one of his last ten tries, newest on the right. Filled means it worked.</p>
+    <ul class="rows" id="skills"></ul>
+    <h2>What he's working out</h2><p class="soft" style="margin-bottom:10px">Ways of doing something that he is still comparing, by how often each worked lately.</p>
+    <div id="ways"></div>
+  </section>
+  <section class="page" id="p-robot" hidden>
+    <h2>Right now</h2><ul class="rows" id="facts"></ul>
+    <div class="bar"><button class="go" id="home" style="flex:1">Send him to his charger</button></div>
+    <p class="soft" id="home-why" style="margin-top:8px"></p>
+    <h2>Things he remembers for you</h2><ul class="rows" id="kept"></ul>
+  </section>
+</main>
+<div id="asking" hidden><form id="ask"><input id="ask-text" placeholder="Ask Jarvis" autocomplete="off" enterkeyhint="send" aria-label="Ask Jarvis"><button class="go">Ask</button></form></div>
+<nav id="nav"><button data-p="today" aria-current="page">Today</button><button data-p="talk">Talk</button><button data-p="skills">Skills</button><button data-p="robot">Robot</button></nav>
+<div id="note" role="status" hidden></div>
+<script>
+{
+const $ = id => document.getElementById(id)
+// Everything shown goes in as text, never as markup: titles come from emails, invitations and lecturers
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== '')); return e }
+const put = (id, ...kids) => $(id).replaceChildren(...kids)
+const clock = d => d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})
+const local = s => s.length === 10 ? new Date(s + 'T00:00') : new Date(s)
+const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+const days = d => Math.round((midnight(d) - midnight(new Date())) / 864e5)
+const dayName = d => { const n = days(d); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : d.toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long'}) }
+const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago' }
+const left = t => { const m = Math.max(0, Math.round(t - Date.now() / 1000)); return m < 60 ? m + ' s' : m < 3600 ? Math.round(m / 60) + ' min' : Math.floor(m / 3600) + ' h ' + Math.round(m % 3600 / 60) + ' min' }
+let page = 'today', noteTimer, busy = false, lastTalk = '', state = ''
+
+async function api(path, body) {
+  const r = await fetch('/api/' + path, body ? {method: 'POST', headers: {'X-Jarvis': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {signal: AbortSignal.timeout(15000)})
+  const got = await r.json()
+  if (!r.ok) throw new Error(got.error || 'That did not work.')
+  return got
+}
+function note(text) { $('note').textContent = text; $('note').hidden = false; clearTimeout(noteTimer); noteTimer = setTimeout(() => $('note').hidden = true, 4000) }
+const row = (when, what, more, cls) => el('li', cls, el('span', 'when', when), el('span', 'what', el('span', '', what), more ? el('span', 'soft', more) : null))
+
+const HOW = {home: 'On his charger', out: 'Out on the desk', stuck: 'He needs a hand', 'no contact': 'Lost touch with him', unknown: 'Not running'}
+async function drawNow() {
+  let n
+  try { n = await api('now') } catch (e) {
+    $('eyes').className = 'unknown'; $('how').textContent = "Can't reach the PC"
+    $('more').textContent = 'Check that Tailscale is on, here and on the PC.'; return
+  }
+  state = n.state
+  const quiet = n.rest === 'night'
+  $('eyes').className = n.state === 'home' ? (quiet ? 'shut' : '') : n.state === 'out' ? '' : n.state === 'stuck' ? 'stuck' : 'unknown'
+  $('how').textContent = quiet && n.state === 'home' ? 'Asleep on his charger' : HOW[n.state] || HOW.unknown
+  const why = n.why ? n.why.replace(/ \(.*$/, '') : ''
+  $('more').textContent = [n.state === 'stuck' || n.state === 'no contact' ? why : '', n.state !== 'unknown' && n.since ? 'since ' + clock(new Date(n.since * 1e3)) : '',
+    n.state === 'out' && n.battery ? n.battery.percent + '% battery' : ''].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase())
+  const facts = []
+  if (n.battery) facts.push(row('Battery', n.battery.percent + '%', n.state === 'out' ? '' : 'last read ' + ago(n.battery.at) + (n.state === 'home' ? ', before he parked' : '')))
+  if (n.study) facts.push(row('Study', n.study.now === 'work' ? 'Focusing' + (n.study.what ? ' on ' + n.study.what : '') : 'On a break', left(n.study.until) + ' to go'))
+  if (n.studied) facts.push(row('Studied', n.studied + ' min today'))
+  for (const t of n.timers) facts.push(row('Timer', t.what || left(t.at), t.what ? 'in ' + left(t.at) : 'to go'))
+  for (const a of n.alarms) facts.push(row('Alarm', clock(new Date(a * 1e3)), dayName(new Date(a * 1e3))))
+  facts.push(row('Quiet', n.rest === 'night' ? 'Until morning' : n.rest ? 'Yes' : 'No'))
+  put('facts', ...facts)
+  $('home').disabled = n.state !== 'out' || n.calling
+  $('home').textContent = n.calling ? 'Calling him home' : 'Send him to his charger'
+  $('home-why').textContent = n.state === 'out' ? '' : 'You can use this while he is out on the desk.'
+}
+
+function drawPlan(p) {
+  const status = (part, name) => part.busy && !part.rows ? el('p', 'empty', 'Reading ' + name + '. This takes up to a minute.') : part.failed && !part.rows ? el('p', 'empty bad', "Couldn't read " + name + ' just now.') : null
+  const exams = (p.events.rows || []).filter(e => e.exam && days(local(e.start)) >= 0).map(e => ({title: e.title, due: e.start, course: e.where, whole: e.whole, status: ''}))
+  const due = [...(p.due.rows || []), ...exams].sort((a, b) => local(a.due) - local(b.due))
+  const list = due.map(d => {
+    const at = local(d.due), n = days(at)
+    const li = row(d.done ? 'Done' : d.late ? 'Late' : n === 0 ? 'Today' : n === 1 ? '1 day' : n + ' days', d.title,
+      [d.course, at.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'}) + (d.whole ? '' : ' ' + clock(at)), d.status].filter(Boolean).join(', '), d.done ? 'done' : '')
+    if (!d.done && (d.late || n <= 2)) li.firstChild.classList.add('bad')
+    return li
+  })
+  put('due', status(p.due, 'Blackboard') || '', list.length ? el('ul', 'rows', ...list) : p.due.rows ? el('p', 'empty', 'Nothing due in the next two months.') : '')
+  const by = new Map(), today = midnight(new Date())
+  for (const e of p.events.rows || []) {
+    const end = e.end ? local(e.end) : local(e.start)
+    if (e.whole ? end <= today : end < new Date()) continue
+    const d = local(e.start) < today ? today : local(e.start), key = midnight(d).getTime()
+    by.has(key) || by.set(key, []); by.get(key).push(e)
+  }
+  const soon = [...by].sort((a, b) => a[0] - b[0]).slice(0, 8).flatMap(([key, es]) => [el('p', 'day', dayName(new Date(key))),
+    el('ul', 'rows', ...es.map(e => {
+      const last = e.whole && e.end ? new Date(local(e.end) - 432e5) : null
+      return row(e.whole ? 'All day' : clock(local(e.start)), e.title, [e.where, last && midnight(last) > new Date(key) ? 'until ' + dayName(last) : ''].filter(Boolean).join(', '))
+    }))])
+  put('events', status(p.events, 'your calendar') || '', ...(soon.length ? soon : p.events.rows ? [el('p', 'empty', 'Nothing coming up.')] : []))
+  $('again').disabled = p.due.busy || p.events.busy
+  $('again').textContent = p.due.busy || p.events.busy ? 'Reading' : 'Refresh'
+  if (p.due.busy || p.events.busy) setTimeout(() => api('plan').then(drawPlan).catch(() => {}), 4000)
+}
+
+function drawLists(l) {
+  const item = (name, text) => {
+    const b = el('button', 'tick'); b.setAttribute('aria-label', 'Done: ' + text)
+    b.onclick = () => change('off', name, text)
+    return el('li', 'item', b, el('span', 'what', text))
+  }
+  const todo = l.lists['to-do'] || []
+  put('todo', ...(todo.length ? todo.map(t => item('to-do', t)) : [el('li', 'empty', 'Nothing to do.')]))
+  put('others', ...Object.entries(l.lists).filter(([n]) => n !== 'to-do').flatMap(([n, items]) => [el('h2', '', n[0].toUpperCase() + n.slice(1)), el('ul', 'rows', ...items.map(t => item(n, t)))]))
+  put('kept', ...(l.kept.length ? l.kept.map(([at, what]) => el('li', '', el('span', 'what', el('span', '', what), el('span', 'soft', dayName(new Date(at * 1e3)))))) : [el('li', 'empty', 'Nothing yet. Tell him "remember that", then what.')]))
+}
+const change = (what, list, item) => api('lists', {do: what, list, item}).then(drawLists).catch(e => note(e.message))
+
+function drawSkills(s) {
+  const big = (n, t) => el('div', '', el('strong', '', String(n)), t)
+  put('totals', big(s.tries, 'things tried'), big(s.tries ? Math.round(s.worked / s.tries * 100) + '%' : '0%', 'worked'), s.chin ? big(s.chin + '°', 'best chin-up') : '')
+  $('myday').textContent = s.day
+  put('skills', ...s.skills.map(k => {
+    const goes = el('div', 'goes', ...k.recent.map(ok => el('i', ok ? 'ok' : ''))), good = k.recent.filter(Boolean).length
+    goes.setAttribute('role', 'img'); goes.setAttribute('aria-label', good + ' of the last ' + k.recent.length + ' worked')
+    return el('li', 'skill', el('div', 'top', el('b', '', k.name), el('span', '', good + ' of ' + k.recent.length)), goes,
+      el('span', 'soft', [k.new ? 'new today' : '', k.going === 'better' ? 'getting better' : k.going === 'worse' ? 'worse than before' : '', k.tries + (k.tries === 1 ? ' try' : ' tries'), k.best ? 'quickest ' + k.best + ' s' : '', k.last ? ago(k.last) : ''].filter(Boolean).join(', ')))
+  }))
+  put('ways', ...s.ways.flatMap(w => [el('p', 'day', w.skill), el('ul', 'rows', ...w.ways.map(x => row(x.way, x.worked + ' of ' + x.tries + ' worked')))]))
+}
+
+function drawTalk(rows, waiting) {
+  const key = JSON.stringify([rows.length, rows.at(-1), waiting])
+  if (key === lastTalk) return
+  lastTalk = key
+  const kids = []; let last = 0
+  for (const r of rows) {
+    if (r.at - last > 900) kids.push(el('p', 'stamp', dayName(new Date(r.at * 1e3)) + ' ' + clock(new Date(r.at * 1e3)) + (r.by === 'app' ? ', in the app' : '')))
+    last = r.at
+    if (r.you) kids.push(el('div', 'said you', r.you))
+    kids.push(el('div', 'said he', r.he))
+  }
+  if (waiting) kids.push(el('div', 'said you', waiting), el('div', 'said he soft', 'Looking'))
+  if (!kids.length) kids.push(el('p', 'empty', 'Ask him something below. What you say to him aloud shows up here too.'))
+  put('talk', ...kids)
+  $('main').scrollTop = 1e9
+}
+const loadTalk = () => busy ? null : api('talk').then(r => drawTalk(r))
+
+async function ask(text) {
+  if (busy) return
+  busy = true; $('ask').querySelector('button').disabled = true
+  try {
+    drawTalk(await api('talk'), text)
+    const got = await api('ask', {text})
+    if (got.error) throw new Error(got.error)
+    for (let i = 0; i < 180; i++) {
+      await new Promise(r => setTimeout(r, 1500))
+      let a
+      try { a = await api('ask?job=' + got.job) } catch { continue }  // the phone slept or lost signal: the answer waits on the PC
+      if (a.error) throw new Error(a.error)
+      if (a.answer) break
+    }
+  } catch (e) { note(e.message) }
+  busy = false; $('ask').querySelector('button').disabled = false
+  loadTalk()
+}
+
+const LOAD = {
+  today: () => Promise.all([api('plan').then(drawPlan), api('lists').then(drawLists), api('weather').then(w => $('weather').textContent = w.text)]),
+  talk: () => loadTalk(), skills: () => api('skills').then(drawSkills), robot: () => api('lists').then(drawLists),
+}
+const load = () => Promise.resolve(LOAD[page]()).catch(() => {})
+function show(p) {
+  page = p
+  for (const b of $('nav').children) b.dataset.p === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')
+  for (const s of $('main').children) s.hidden = s.id !== 'p-' + p
+  $('asking').hidden = p !== 'talk'; $('main').scrollTop = 0; lastTalk = ''
+  load()
+}
+$('nav').onclick = e => e.target.dataset.p && show(e.target.dataset.p)
+$('again').onclick = () => { $('again').disabled = true; api('plan?again=1').then(drawPlan).catch(e => note(e.message)) }
+$('add').onsubmit = e => { e.preventDefault(); const t = $('add-text').value.trim(); if (t) { $('add-text').value = ''; change('add', 'to-do', t) } }
+$('ask').onsubmit = e => { e.preventDefault(); const t = $('ask-text').value.trim(); if (t && !busy) { $('ask-text').value = ''; ask(t) } }
+$('home').onclick = () => api('home', {}).then(r => { note(r.error || "He's been told. He finishes what he's doing first."); drawNow() }).catch(e => note(e.message))
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { drawNow(); load() } })
+setInterval(() => { if (!document.hidden) { drawNow(); if (page === 'talk') loadTalk()?.catch(() => {}) } }, 5000)
+drawNow(); show('today')
+}
+</script>
+</body>
+</html>
