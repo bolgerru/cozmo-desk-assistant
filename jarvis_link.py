@@ -209,8 +209,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         for name, value in {"Content-Type": kind, "Content-Length": str(len(body)), **more}.items():
             self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:  # whoever asked has gone, such as a closed camera view
+            self.close_connection = True
 
     def mine(self) -> bool:
         """Only jarvis_app.py. A web page open on this PC can't send that header."""

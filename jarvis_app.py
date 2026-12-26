@@ -468,8 +468,11 @@ class Handler(BaseHTTPRequestHandler):
                             ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
                             ("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")):
             self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:  # whoever asked has gone, such as a closed camera view
+            self.close_connection = True
 
     def answer(self, data, code: int = 200) -> None:
         self.send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
