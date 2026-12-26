@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 import re
+import ssl
 import struct
 import threading
 import time
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
+import certifi
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
@@ -153,7 +155,8 @@ class Alerts:
 
     def post(self, phone: dict, body: bytes) -> int:
         at = urlparse(phone["endpoint"])
-        line = http.client.HTTPSConnection(at.hostname, 443, timeout=15)
+        # certifi's list, as Windows' own didn't have what signs Apple's certificate, and no alert got out. Never turn the check off
+        line = http.client.HTTPSConnection(at.hostname, 443, timeout=15, context=ssl.create_default_context(cafile=certifi.where()))
         try:
             line.request("POST", at.path + (f"?{at.query}" if at.query else ""), body, {
                 "Authorization": self.pass_for(at.hostname), "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": "3600", "Urgency": "high"})

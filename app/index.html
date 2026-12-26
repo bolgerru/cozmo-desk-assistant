@@ -49,6 +49,7 @@ ul{list-style:none}
 .rows .what .soft{display:block}
 .done .what>span:first-child{text-decoration:line-through;color:var(--soft)}
 .day{font-weight:650;margin:16px 0 6px;font-size:15px}
+.age{margin-bottom:8px}
 .empty{color:var(--soft);padding:4px 0}
 .bar{display:flex;gap:8px;margin-top:10px}
 input{flex:1;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px}
@@ -131,7 +132,8 @@ nav button[aria-current]{color:var(--act);box-shadow:inset 0 3px var(--act)}
     <div id="moving">
       <h2>Move him</h2>
       <div id="pad"><button data-do="turn" data-n="30">Turn left</button><button data-do="forward" data-n="10">Forward</button><button data-do="turn" data-n="-30">Turn right</button>
-        <button data-do="turn" data-n="180">Turn round</button><button data-do="back" data-n="5">Back</button><button class="stop" data-do="stay">Stop</button></div>
+        <button data-do="turn" data-n="180">Turn round</button><button data-do="back" data-n="5">Back</button><button class="stop" data-do="stay">Stop</button>
+        <button data-do="stack">Stack blocks</button><button data-do="put_down">Put down</button><button data-do="come_here">Come here</button></div>
       <p class="soft" id="robot-said" role="status"></p>
     </div>
     <div id="map" hidden><h2>Where he is</h2><p class="soft" id="map-say" style="margin-bottom:8px"></p><svg id="desk" role="img" aria-label="Map of the desk, also given in words below"></svg><ul class="rows" id="known" style="margin-top:10px"></ul></div>
@@ -209,7 +211,9 @@ function drawPlan(p) {
     if (!d.done && (d.late || n <= 2)) li.firstChild.classList.add('bad')
     return li
   })
-  put('due', status(p.due, 'Blackboard') || '', list.length ? el('ul', 'rows', ...list) : p.due.rows ? el('p', 'empty', 'Nothing due in the next two months.') : '')
+  // What was read last is there at once, and is read again behind it when it's old
+  const age = (part, name) => part.rows && part.failed ? el('p', 'soft bad age', "Couldn't read " + name + ' just now. This is from ' + ago(part.at) + '.') : part.rows ? el('p', 'soft age', (part.busy ? 'Checking again. This is from ' : 'Read ') + ago(part.at)) : ''
+  put('due', age(p.due, 'Blackboard'), status(p.due, 'Blackboard') || '', list.length ? el('ul', 'rows', ...list) : p.due.rows ? el('p', 'empty', 'Nothing due in the next two months.') : '')
   const by = new Map(), today = midnight(new Date())
   for (const e of p.events.rows || []) {
     const end = e.end ? local(e.end) : local(e.start)
@@ -222,7 +226,7 @@ function drawPlan(p) {
       const last = e.whole && e.end ? new Date(local(e.end) - 432e5) : null
       return row(e.whole ? 'All day' : clock(local(e.start)), e.title, [e.where, last && midnight(last) > new Date(key) ? 'until ' + dayName(last) : ''].filter(Boolean).join(', '))
     }))])
-  put('events', status(p.events, 'your calendar') || '', ...(soon.length ? soon : p.events.rows ? [el('p', 'empty', 'Nothing coming up.')] : []))
+  put('events', age(p.events, 'your calendar'), status(p.events, 'your calendar') || '', ...(soon.length ? soon : p.events.rows ? [el('p', 'empty', 'Nothing coming up.')] : []))
   $('again').disabled = p.due.busy || p.events.busy
   $('again').textContent = p.due.busy || p.events.busy ? 'Reading' : 'Refresh'
   if (p.due.busy || p.events.busy) setTimeout(() => api('plan').then(drawPlan).catch(() => {}), 4000)
@@ -302,8 +306,13 @@ function drawRobot(r) {
     shape('polygon', {points: d.fence.map(p => at(...p)).join(' '), fill: 'var(--act)', 'fill-opacity': .12, stroke: 'var(--act)', 'stroke-width': .35}),
     shape('line', {x1: L, y1: d.front, x2: d.right, y2: d.front, stroke: 'var(--bad)', 'stroke-width': .6}),
     shape('rect', {x: -5, y: -10, width: 10, height: 10, rx: 1, fill: 'var(--face)', stroke: line, 'stroke-width': .3}), r.where === 'home' ? '' : shape('text', {x: 0, y: -4.4, style: 'fill:#eef1f1'}, 'Charger')]
-  const you = r.you ? Math.max(L + 4, Math.min(d.right - 4, r.you[1])) : null
-  if (you != null) kids.push(shape('text', {x: you, y: d.front + 3.4, style: 'fill:var(--ink);font-weight:700'}, 'You'))
+  // The last face he saw, at the edge on its side. He can't tell whose it was. Without one, where he takes your seat to be
+  const face = r.face && Date.now() / 1000 - r.face[0] < 1800 ? r.face : null, who = face ? [face[1], face[2]] : r.you
+  if (who) {
+    const x = Math.max(L + 6, Math.min(d.right - 6, who[1])), y = Math.max(-8, Math.min(d.front + 3, who[0]))
+    if (face) kids.push(shape('circle', {cx: x - 5.2, cy: y - .7, r: 1.7, fill: 'var(--act)', opacity: Date.now() / 1000 - face[0] < 120 ? 1 : .5}))
+    kids.push(shape('text', {x, y, style: 'fill:var(--ink);font-weight:700;' + (face ? 'text-anchor:start;transform:translateX(-2.8px)' : '')}, face ? 'Someone' : 'Your seat'))
+  }
   // Each block as he last saw it, paler the longer ago that was. The top one of a stack is drawn a little across
   const block = (n, out, right, turned, seen, more) => {
     const g = shape('g', {transform: `translate(${right} ${out})`, opacity: !seen || Date.now() / 1000 - seen < 90 ? 1 : .55})
@@ -326,10 +335,12 @@ function drawRobot(r) {
   const side = right => Math.abs(right) < 2 ? 'straight out' : Math.round(Math.abs(right)) + ' cm to your ' + (right > 0 ? 'right' : 'left'), place = (out, right) => Math.round(out) + ' cm from the charger, ' + side(right)
   const rows = [row('Jarvis', parked ? 'On his charger' : r.out == null ? 'Not sure where he is' : place(r.out, r.right), sure ? '' : r.where === 'lost' ? 'where he thought he was when he stopped' : 'he is checking, so this may be out')]
   if (r.where === 'out' && r.holding) rows.push(row('Block ' + r.holding, 'On his lift'))
+  if (r.face) rows.push(row('Someone', 'A face, off to your ' + (r.face[2] < 0 ? 'left' : 'right') + ' of the charger', 'seen ' + ago(r.face[0]) + ', and he can only tell which way'))
+  if (r.phone != null) rows.push(row('You', r.phone ? 'Probably here' : 'Probably out', r.phone ? 'your phone is in range' : 'your phone is out of range'))
   for (const [n, out, right, , seen] of r.blocks || []) rows.push(row('Block ' + n, n === top ? 'On top of block ' + r.stacked[1] : place(out, right), seen ? 'seen ' + ago(seen) : ''))
   if (r.loose) rows.push(row('Maybe', place(...r.loose), 'something block-shaped he goes round'))
   if (!r.blocks) rows.push(el('li', 'empty', "He hasn't been out to look for his blocks since his program started."))
-  else if (rows.length === 1) rows.push(el('li', 'empty', "He doesn't know where any of his blocks are."))
+  else if (!r.blocks.length && !r.holding && !r.loose) rows.push(el('li', 'empty', "He doesn't know where any of his blocks are."))
   put('known', ...rows)
 }
 let target = null
@@ -433,7 +444,7 @@ $('alerts-test').onclick = () => api('alerts', {do: 'test'}).then(r => note(r.er
 navigator.serviceWorker?.addEventListener('message', e => e.data?.page && show(e.data.page))
 $('watch').onclick = () => watching ? unwatch() : watch()
 $('look').onclick = e => { const n = +e.target.dataset.tilt; if (n) { tilt = Math.max(-20, Math.min(42, tilt + n)); api('tilt', {degrees: tilt}).then(r => r.error && note(r.error)).catch(e => note(e.message)) } }
-$('pad').onclick = e => { const {do: what, n} = e.target.dataset; if (what) move(what === 'stay' ? {do: 'stay'} : {do: what, [what === 'turn' ? 'degrees' : 'cm']: +n}) }
+$('pad').onclick = e => { const {do: what, n} = e.target.dataset; if (what) move(!n ? {do: what} : {do: what, [what === 'turn' ? 'degrees' : 'cm']: +n}) }
 $('desk').onclick = e => {
   if ($('pad').firstElementChild.disabled) return
   const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('desk').getScreenCTM().inverse())

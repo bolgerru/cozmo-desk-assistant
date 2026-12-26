@@ -49,7 +49,7 @@ import cozmo_profile
 from block_games import BlockGames
 from block_play import CARRY, CROWDED
 from cozmo_desk import (CHECK_EVERY, FENCE, FRONT_EDGE, HALF_WIDTH, LOGO_BEHIND, MONITOR_LEFT, MONITOR_OUT, MOUSE_PAD_LEFT, NOSE,
-                        OPEN_WALLS, REAR, RIGHT_EDGE, SEAT, Desk, can_go, fits, is_parked,
+                        OPEN_WALLS, REAR, RIGHT_EDGE, SEAT, Desk, body_gap, can_go, fits, is_parked,
                         RAMP_TILT, on_charger, plan_turn, view_of)
 from cozmo_explore import MAX_TILT, SPEED, Called, StopRun
 from cozmo_face import FaceFinder, Follower
@@ -118,6 +118,7 @@ def find_order(heard: str) -> str | None:
     return None
 
 
+BESIDE_MM = 38  # from him to the middle of a block, whose corners are 31 from it. Told to turn or back up, he comes no nearer than this
 DRIVING = {"morning", "go", "come_here", "forward", "back", "turn", "face_me", "find_block", "find_blocks", "push_block", "pick_up", "put_down",
            "stack", "unstack", "roll_block", "bring_in", "play"}
 WISHES = {"stay": "stay", "keep_looking": "look", "home": "home"}
@@ -369,10 +370,13 @@ class Character(Moods, Morning, BlockGames):
             first[0] = False
             x, y, heading = desk.where()
             away = math.hypot(seat[0] - REAR - x, seat[1] - y)  # he can't tell how far, so keep what he believed
-            seat[:] = x + REAR + away * math.cos(heading + left), y + away * math.sin(heading + left)
+            place = x + REAR + away * math.cos(heading + left), y + away * math.sin(heading + left)
+            link.face = [round(time.time()), *(round(v / 10) for v in place)]  # for the app's map
+            if not still:
+                seat[:] = place
 
         self.cli.enable_camera(False)  # it asks for single pictures instead
-        follower = Follower(self.cli, self.finder, None if still else turn, None if still else seen)
+        follower = Follower(self.cli, self.finder, None if still else turn, seen)
         return follower
 
     @contextmanager
@@ -727,13 +731,24 @@ class Character(Moods, Morning, BlockGames):
                 return
         self.desk.say("No room to go forward.")
 
+    def beside(self, x: float, y: float, heading: float) -> float:
+        """How near he'd be to the nearest block he knows of, standing there. Backing up a little at a time he got right beside one, and then swept it along as he
+        turned (a pretend run). Near the edge that could push it off."""
+        blocks = [b.middle() for n, (b, _) in list(self.known.items()) if n != self.holding] + ([self.maybe_loose] if self.maybe_loose else [])
+        return min((body_gap(x, y, heading, b) for b in blocks), default=math.inf)
+
+    def turn_clears(self, x: float, y: float, start: float, degrees: float) -> bool:
+        steps = max(1, int(abs(degrees) / 5))
+        least = min(BESIDE_MM, self.beside(x, y, start) - 1)  # already closer than that, he may turn as long as he gets no closer
+        return all(self.beside(x, y, start + math.radians(degrees * i / steps)) >= least for i in range(1, steps + 1))
+
     def do_back(self, cm: float) -> None:
         x, y, heading = self.desk.where()
-        clear = 0
-        while clear < cm * 10 and fits(x - (clear + 10) * math.cos(heading), y - (clear + 10) * math.sin(heading),
-                                       heading, 8, OPEN_WALLS):
+        clear, least = 0, min(BESIDE_MM, self.beside(x, y, heading))
+        while clear < cm * 10 and fits(*(back := (x - (clear + 10) * math.cos(heading), y - (clear + 10) * math.sin(heading), heading)), 8, OPEN_WALLS) \
+                and self.beside(*back) >= least:
             clear += 10
-        if not clear:
+        if not clear or self.desk.driver.back_room() <= 0:  # travel() wouldn't, and this says so
             return self.desk.say("No room to go back.")
         self.desk.driver.travel("back", clear, self.desk.staying_in())
         self.desk.unseen += 1
@@ -743,9 +758,11 @@ class Character(Moods, Morning, BlockGames):
         parts = max(1, math.ceil(abs(degrees) / 120))
         x, y, start = self.desk.where()
         if any(plan_turn(x, y, start + math.radians(degrees * i / parts), start + math.radians(degrees * (i + 1) / parts)) is None
-               for i in range(parts)):
+               for i in range(parts)) or not self.turn_clears(x, y, start, degrees):
             self.to_hub()  # no room here, so do it in the middle, starting from the way he faced
             self.desk.face_way(start)
+            if not self.turn_clears(*self.desk.where(), degrees):
+                return self.desk.say("No room to turn that way, with a block so close.")
         for i in range(1, parts + 1):
             if not self.desk.face_way(start + math.radians(degrees * i / parts)):
                 return self.desk.say("No room to turn that way.")
@@ -1088,6 +1105,7 @@ def roam(cli, brain, feed, minutes: float, quiet: bool, at=None, holding=None, s
     desk.unsure = unsure
     night = NightEyes(cli, desk.say)
     link.attach(cli)
+    link.listen_to(desk)
     link.state = lambda: how_out(cli, desk, me)
     # On the ramp he ignores his name, but what the mic hears is kept, so he answers once he is off it.
     desk.driver.called = me.called
@@ -1334,7 +1352,12 @@ def parked_for() -> float:
 
 def how_in() -> dict:
     """How he is while he isn't out, for the phone app, with what he knew of the desk when he was last out."""
-    return {**{k: v for k, v in link.last.items() if k not in ("doing", "volts")}, "where": orders.where, "you": [round(v / 10) for v in seat]}
+    return {**{k: v for k, v in link.last.items() if k not in ("doing", "volts")}, "where": orders.where, **people()}
+
+
+def people() -> dict:
+    """Who he knows to be about, for the app's map. He can tell a face from no face, never whose it is, and only its direction, not how far off."""
+    return {"you": [round(v / 10) for v in seat], "face": link.face, "phone": listen.jarvis_home.ready().here}
 
 
 def how_out(cli, desk, me) -> dict:
@@ -1343,7 +1366,7 @@ def how_out(cli, desk, me) -> dict:
     clock = time.time() - time.monotonic()
     return {"where": orders.where, "out": round((x + REAR) / 10, 1), "right": round(y / 10, 1), "facing": round(math.degrees(heading)), "ready": me.ready and not orders.finding(),
             "holding": me.holding, "doing": "staying" if orders.wish == "stay" else "busy" if link.mine else "", "volts": round(cli.battery_voltage, 2),
-            "you": [round(v / 10) for v in seat], "stacked": me.stacked, "loose": [round((me.maybe_loose[0] + REAR) / 10, 1), round(me.maybe_loose[1] / 10, 1)] if me.maybe_loose else None,
+            **people(), "stacked": me.stacked, "loose": [round((me.maybe_loose[0] + REAR) / 10, 1), round(me.maybe_loose[1] / 10, 1)] if me.maybe_loose else None,
             "blocks": [[n, *(round(v / 10, 1) for v in (b.middle()[0] + REAR, b.middle()[1])), round(math.degrees(b.way)), round(clock + when)]
                        for n, (b, when) in list(me.known.items()) if n != me.holding]}
 
@@ -1668,6 +1691,7 @@ def main() -> int:
     link.state, link.resting = how_in, listen.rest.resting
     link.desk = {"fence": [[x / 10, y / 10] for x, y in FENCE], "front": FRONT_EDGE / 10, "right": RIGHT_EDGE / 10, "monitor": [MONITOR_OUT / 10, -MONITOR_LEFT / 10],
                  "pad": -MOUSE_PAD_LEFT / 10}
+    link.short, link.claude, link.place = find_order, claude, lambda: orders.place() if callable(orders.place) else orders.place
     jarvis_link.start()
     feed = None
     waiting = args.wait or listen.rest.resting()  # told good night before the program was restarted: then he stays put
