@@ -2,7 +2,8 @@
 
 Part of cozmo_alive.py. Fixed rules on what the mic heard, so nothing here uses Claude (the owner asked for this).
 Resting, he stays on his charger and says nothing of his own accord, but timers still go off and "Hey Jarvis" still works.
-A night ends with "good morning", or once the room has been dark and is then properly lit again. No picture is kept: only how light it is.
+Late, with the room dark for a few minutes and the owner's phone near, it's night without a word said ("if the lights are off and it's late, he should assume
+I'm asleep"). A night ends with "good morning", or once the room has been dark and is then properly lit again. No picture is kept: only how light it is.
 Run it alone to see how it understands a list of phrases.
 """
 
@@ -19,6 +20,8 @@ MORNING = 8  # "till tomorrow" and "till the morning" with no light to go by
 EARLIEST = 5  # lights before this are somebody up in the night, not the morning
 BRIGHT_FOR_S = 120  # and a light must stay on this long
 DARK_FOR_S = 60
+LATE = 22, 7  # between these hours a dark room means the owner has gone to bed
+ASSUME_S = 180  # once it has been dark this long
 DARK, LIGHT = 16, 20  # the same as in cozmo_night.py: nine tenths of the picture under this, and three quarters of it over this
 
 POLITE = r"^((hey|jarvis|okay|ok|right|please|now|so|well|can you|could you|will you|just|it's late|it is late|i'm going to (bed|sleep)|i'm off to bed) ?)+"
@@ -142,14 +145,21 @@ class Rest:
         self.begin("quiet", at.timestamp())
         return "rest", f"Okay, quiet until {at:%H:%M}."
 
-    def see(self, p25: float, p90: float) -> bool:
-        """How light his camera says it is. True when that has ended the night: dark first, then lit for a while."""
-        if self.kind != "night":
-            return False
+    def see(self, p25: float, p90: float, here: bool = True) -> bool:
+        """How light his camera says it is. True when that has ended the night: dark first, then lit for a while.
+
+        here: whether the owner may be in bed. Out for the evening, the room is dark too, and then he should still say hello when they're back."""
         now = self.now()
         dark = True if p90 < DARK else False if p25 > LIGHT else None  # None: neither one nor the other, like a phone or a lamp next door
         if dark != self.looks_dark:
             self.looks_dark, self.since = dark, now
+        if self.kind is None and dark and here and now - self.since >= ASSUME_S and not LATE[1] <= datetime.fromtimestamp(now).hour < LATE[0]:
+            since = self.since
+            self.begin("night", None)
+            self.looks_dark, self.since = True, since
+            print("It's late and the light has been off for a while, so it's night.", flush=True)
+        if self.kind != "night":
+            return False
         if dark and not self.dark_seen and now - self.since >= DARK_FOR_S:
             self.dark_seen = True
             self.save()

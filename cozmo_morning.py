@@ -31,10 +31,11 @@ def wanted() -> bool:
 
 
 def edge_spot(desk) -> tuple[float, float]:
-    """The best place along the front edge that he can get to, from here or by way of the hub: a block may well stand on the usual one."""
+    """The best place along the front edge that he can get to, from here or by way of the hub: a block may well stand on the usual one.
+    Never far to the right: that edge is nearer than his map has it (felt at 13 cm)."""
     x, y, heading = desk.where()
     starts = (x, y, heading), (*desk.hub, math.atan2(desk.hub[1] - y, desk.hub[0] - x))
-    spots = sorted(((sx, sy) for sx in ALONG for sy in range(-200, 101, 20)), key=lambda s: abs(s[1] - SPOT[1]) + 4 * (SPOT[0] - s[0]))
+    spots = sorted(((sx, sy) for sx in ALONG for sy in range(-200, 41, 20)), key=lambda s: abs(s[1] - SPOT[1]) + 4 * (SPOT[0] - s[0]))
     return next((s for s in spots if any(desk.reachable(*start, *s) for start in starts)), SPOT)
 
 
@@ -85,10 +86,14 @@ class Morning:
 
     def do_morning(self) -> None:
         message = Message()
-        for _ in range(3):  # a block he only sees on the way stops him, and then he knows to go beside it
-            self.go_near(*edge_spot(self.desk))
-            if self.desk.where()[0] >= ALONG[-1] - 10:
-                break
+        shift, self.desk.shift = self.desk.shift, None  # he moves no blocks for this: they may stand where the owner wants them
+        try:
+            for _ in range(3):  # a block he only sees on the way stops him, and then he knows to go beside it
+                self.go_near(*edge_spot(self.desk))
+                if self.desk.where()[0] >= ALONG[-1] - 10:
+                    break
+        finally:
+            self.desk.shift = shift
         self.desk.face_way(math.radians(BED))
         self.face("Happiness")
         self.head(34, 0.4)
