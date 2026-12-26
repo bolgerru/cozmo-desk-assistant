@@ -23,3 +23,8 @@ models/*
 !models/wake/
 models/wake/*
 !models/wake/jarvis.npz
+
+# The phone app's own drawn icons, and no other picture
+!/app/icon-180.png
+!/app/icon-192.png
+!/app/icon-512.png
